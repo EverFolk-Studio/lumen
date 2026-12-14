@@ -299,6 +299,62 @@ struct LumenLiveTVTests {
         #expect(!reloaded.isCategoryHidden("sports", serverID: serverID))
     }
 
+    @Test("TDTChannels parses Spain channels including web-only Mediaset and merges iptv-org mirrors")
+    func tdtChannelsAndIPTVOrgMerge() throws {
+        let tdtJSON = """
+        {
+          "countries": [
+            {
+              "name": "Spain",
+              "ambits": [
+                {
+                  "name": "Generalistas",
+                  "channels": [
+                    {
+                      "name": "La 1",
+                      "web": "https://www.rtve.es/play/",
+                      "logo": "https://img.example.com/la1.png",
+                      "epg_id": "La1.es",
+                      "options": [
+                        { "format": "m3u8", "url": "https://stream.example.com/la1.m3u8" }
+                      ]
+                    },
+                    {
+                      "name": "Telecinco",
+                      "web": "https://www.telecinco.es/endirecto/",
+                      "logo": "https://img.example.com/t5.png",
+                      "epg_id": "Telecinco.es",
+                      "options": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let m3u = """
+        #EXTM3U
+        #EXTINF:-1 tvg-logo="https://img.example.com/la1_alt.png",La 1 (1080p)
+        https://mirror.example.com/la1_hd.m3u8
+        #EXTINF:-1,Real Madrid TV
+        https://mirror.example.com/rmtv.m3u8
+        """.data(using: .utf8)!
+
+        let primary = try TDTChannelsClient.parseChannelList(data: tdtJSON, isRadio: false)
+        let secondary = try TDTChannelsClient.parseIPTVOrgM3U(data: m3u)
+        let merged = TDTChannelsClient.mergeChannels(primary: primary, secondary: secondary)
+
+        #expect(merged.count == 3)
+        let la1 = try #require(merged.first { $0.name == "La 1" })
+        #expect(la1.streamURLs.count == 2)
+
+        let telecinco = try #require(merged.first { $0.name == "Telecinco" })
+        #expect(telecinco.isWebOnly)
+        #expect(telecinco.webURL?.absoluteString == "https://www.telecinco.es/endirecto/")
+    }
+
     // MARK: - Helpers
 
     private func makeProgram(id: String, title: String, start: TimeInterval, end: TimeInterval) -> XtreamEPGProgram {

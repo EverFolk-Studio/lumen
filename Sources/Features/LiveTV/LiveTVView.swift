@@ -1,6 +1,20 @@
 import LumenCore
 import SwiftUI
 
+enum LiveTVSource: String, CaseIterable, Identifiable {
+    case xtream
+    case tdt
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .xtream: return "Xtream Codes"
+        case .tdt: return "TDT España"
+        }
+    }
+}
+
 enum LiveTVMode: String, CaseIterable, Identifiable {
     case channels
     case guide
@@ -27,15 +41,20 @@ struct LiveTVView: View {
     let onConnect: () -> Void
 
     @State private var viewModel: LiveTVViewModel
+    @State private var tdtViewModel = TDTViewModel()
+    @State private var source: LiveTVSource
     @State private var mode: LiveTVMode = .channels
     @State private var isPresentingCategories = false
     @State private var previewChannel: XtreamChannel?
     @State private var playbackRequest: PlaybackRequest?
+    @State private var webPlayerChannel: TDTChannel?
 
     init(servers: [ServerConnectionSnapshot], onConnect: @escaping () -> Void) {
         self.servers = servers
         self.onConnect = onConnect
         _viewModel = State(initialValue: LiveTVViewModel())
+        let hasXtream = servers.contains { $0.kind == .xtream }
+        _source = State(initialValue: hasXtream ? .xtream : .tdt)
     }
 
     private var serverSignature: String {
@@ -54,7 +73,7 @@ struct LiveTVView: View {
                 .navigationTitle("En Directo")
                 .toolbar { toolbar }
                 .searchable(
-                    text: $viewModel.searchText,
+                    text: searchTextBinding,
                     placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Buscar canales o programas"
                 )
@@ -62,7 +81,11 @@ struct LiveTVView: View {
                     await viewModel.load(servers: servers)
                 }
                 .refreshable {
-                    await viewModel.load(servers: servers, force: true)
+                    if source == .tdt {
+                        await tdtViewModel.load(forceRefresh: true)
+                    } else {
+                        await viewModel.load(servers: servers, force: true)
+                    }
                 }
                 .sheet(isPresented: $isPresentingCategories) {
                     LiveTVCategorySheet(viewModel: viewModel)
@@ -75,20 +98,56 @@ struct LiveTVView: View {
                 .fullScreenCover(item: $playbackRequest) { request in
                     VideoPlayerView(request: request)
                 }
+                .fullScreenCover(item: $webPlayerChannel) { channel in
+                    TDTWebPlayerSheet(
+                        channel: channel,
+                        webChannels: tdtViewModel.channels.filter(\.isWebOnly)
+                    )
+                }
         }
         .tint(LumenTheme.Colors.accent)
+    }
+
+    private var searchTextBinding: Binding<String> {
+        Binding(
+            get: { source == .tdt ? tdtViewModel.searchText : viewModel.searchText },
+            set: { newValue in
+                viewModel.searchText = newValue
+                tdtViewModel.searchText = newValue
+            }
+        )
     }
 
     // MARK: - Content
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.servers.isEmpty {
-            onboarding
-        } else if viewModel.isLoading && !viewModel.hasLoaded {
-            loadingState
-        } else {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            Picker("Fuente de TV", selection: $source) {
+                ForEach(LiveTVSource.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, LumenTheme.Spacing.lg)
+            .padding(.top, LumenTheme.Spacing.xs)
+            .padding(.bottom, LumenTheme.Spacing.xs)
+
+            if source == .tdt {
+                TDTChannelsContent(
+                    viewModel: tdtViewModel,
+                    onPlayStream: { request in
+                        playbackRequest = request
+                    },
+                    onPlayWeb: { channel in
+                        webPlayerChannel = channel
+                    }
+                )
+            } else if viewModel.servers.isEmpty {
+                onboarding
+            } else if viewModel.isLoading && !viewModel.hasLoaded {
+                loadingState
+            } else {
                 header
                 modePicker
                 if mode == .channels {
