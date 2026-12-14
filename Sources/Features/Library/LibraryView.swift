@@ -264,12 +264,32 @@ struct LibraryView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Picker("Tipo", selection: $filter) {
+            Menu {
                 ForEach(LibraryFilter.allCases) { option in
-                    Text(option.shortTitle).tag(option)
+                    Button {
+                        filter = option
+                    } label: {
+                        HStack {
+                            Label(option.title, systemImage: option.symbolName)
+                                .font(.subheadline)
+                            if option == filter {
+                                Image(systemName: "checkmark")
+                                    .font(.caption2)
+                                    .foregroundStyle(LumenTheme.Colors.accent)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(alignment: .center) {
+                    Label(filter.title, systemImage: filter.symbolName)
+                        .font(.subheadline.weight(.medium))
+                        .accessibilityLabel("Filtrar tipo: \(filter.shortTitle)")
+                    Image(systemName: "chevron.down")
+                        .font(.caption2)
+                        .foregroundStyle(LumenTheme.Colors.secondaryText)
                 }
             }
-            .pickerStyle(.segmented)
             .frame(maxWidth: 220)
         }
 

@@ -24,6 +24,8 @@ final class ServersViewModel {
     var errorCount = 0
 
     var plexPin: PlexPin?
+    /// URL de autorización OAuth directo de Plex (generada cuando hay un PIN disponible).
+    var plexAuthURL: URL?
     var jellyfinQuickConnect: JellyfinQuickConnectState?
     var xtreamTestAccount: XtreamAccountInfo?
     var isTestingXtream = false
@@ -118,6 +120,9 @@ final class ServersViewModel {
             do {
                 let pin = try await self.plexClient.requestPin()
                 self.plexPin = pin
+                // Build the official Plex direct OAuth authorization URL:
+                // https://app.plex.tv/auth#?clientID=<clientIdentifier>&code=<pin.code>&context[device][product]=<productName>
+                self.plexAuthURL = URL(string: "https://app.plex.tv/auth#?clientID=\(DeviceIdentity.clientIdentifier)&code=\(pin.code)&context%5Bdevice%5D%5Bproduct%5D=Lumen")
                 self.isWorking = false
                 try await self.waitForPlexAuthorization(pin: pin)
             } catch {

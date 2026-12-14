@@ -143,10 +143,12 @@ struct AddServerSheet: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Código de vinculación de Plex: \(pin.code). Esperando autorización.")
 
-                Link(destination: URL(string: "https://plex.tv/link")!) {
-                    Label("Abrir plex.tv/link", systemImage: "safari")
+                if let authURL = viewModel.plexAuthURL {
+                    Link(destination: authURL) {
+                        Label("Autorizar en Plex", systemImage: "safari")
+                    }
+                    .accessibilityHint("Abre Safari e inicia sesión en tu cuenta de Plex para autorizar Lumen. La vinculación es automática.")
                 }
-                .accessibilityHint("Abre el navegador para introducir el código")
 
                 Button("Cancelar vinculación", role: .cancel) {
                     viewModel.cancelPlexSignIn()
@@ -154,7 +156,7 @@ struct AddServerSheet: View {
             } header: {
                 Text("Vinculación con Plex")
             } footer: {
-                Text("Abre plex.tv/link en tu navegador, introduce el código y vuelve a Lumen. La comprobación es automática.")
+                Text("Pulsa 'Autorizar en Plex', inicia sesión en tu cuenta y vuelve a Lumen. La vinculación es automática.")
             }
         } else {
             Section {
@@ -175,7 +177,7 @@ struct AddServerSheet: View {
             } header: {
                 Text("Cuenta de Plex")
             } footer: {
-                Text("Lumen te dará un código corto para autorizar la app en tu cuenta de Plex. Después descubrirá tus servidores automáticamente.")
+                Text("Pulsa 'Autorizar en Plex', inicia sesión en tu cuenta y vuelve a Lumen. La vinculación es automática.")
             }
         }
     }

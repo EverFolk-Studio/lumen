@@ -190,4 +190,37 @@ public actor PlexAuthClient {
             throw PlexAuthError.decodingFailed
         }
     }
+
+    /// Builds the official Plex direct OAuth authorization URL from a PIN.
+    /// - Parameter pin: The Plex PIN received from `requestPin()`.
+    /// - Returns: A URL string `https://app.plex.tv/auth#?clientID=<clientIdentifier>&code=<pin.code>&context%5Bdevice%5D%5Bproduct%5D=<productName>`.
+    public func authorizationURL(for pin: PlexPin) -> URL? {
+        let string = "https://app.plex.tv/auth#?clientID=\(clientIdentifier)&code=\(pin.code)&context%5Bdevice%5D%5Bproduct%5D=\(productName)"
+        return URL(string: string)
+    }
+}
+
+// MARK: - URL Building Support
+
+/// Configuration for Plex direct OAuth authorization URL construction.
+public struct PlexAuthConfiguration: Sendable {
+    /// The Plex client identifier used in the OAuth URL.
+    public let clientIdentifier: String
+    /// The Plex product name used in the OAuth URL.
+    public let productName: String
+    
+    public init(clientIdentifier: String, productName: String) {
+        self.clientIdentifier = clientIdentifier
+        self.productName = productName
+    }
+}
+
+/// Builds a Plex direct OAuth authorization URL from a PIN and configuration.
+/// - Parameters:
+///   - pin: The Plex PIN received from `requestPin()`.
+///   - config: The authorization configuration containing client identifier and product name.
+/// - Returns: A URL `https://app.plex.tv/auth#?clientID=<clientIdentifier>&code=<pin.code>&context%5Bdevice%5D%5Bproduct%5D=<productName>`.
+public func buildPlexAuthorizationURL(for pin: PlexPin, with config: PlexAuthConfiguration) -> URL? {
+    let string = "https://app.plex.tv/auth#?clientID=\(config.clientIdentifier)&code=\(pin.code)&context%5Bdevice%5D%5Bproduct%5D=\(config.productName)"
+    return URL(string: string)
 }
