@@ -388,38 +388,14 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: LumenTheme.Spacing.sm) {
                     ForEach(items) { item in
-                        if showsPlayButton {
-                            ZStack(alignment: .bottomTrailing) {
-                                NavigationLink(value: item) {
-                                    MediaPosterCard(item: item)
-                                        .frame(width: 132)
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    play(item)
-                                } label: {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(LumenTheme.Colors.onAccent)
-                                        .frame(width: 36, height: 36)
-                                        .background(LumenTheme.Colors.accent, in: Circle())
-                                        .overlay {
-                                            Circle().stroke(Color.black.opacity(0.15), lineWidth: 1)
-                                        }
-                                }
-                                .buttonStyle(.plain)
-                                .padding(8)
-                                .accessibilityLabel("Reproducir \(item.title)")
-                            }
+                        NavigationLink(value: item) {
+                            MediaPosterCard(
+                                item: item,
+                                onPlay: showsPlayButton ? { play(item) } : nil
+                            )
                             .frame(width: 132)
-                        } else {
-                            NavigationLink(value: item) {
-                                MediaPosterCard(item: item)
-                                    .frame(width: 132)
-                            }
-                            .buttonStyle(.plain)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, LumenTheme.Spacing.lg)

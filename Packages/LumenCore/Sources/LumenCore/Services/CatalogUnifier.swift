@@ -50,10 +50,11 @@ public struct CatalogUnifier: Sendable {
                 }
             }
 
-            let hasExternalID = tmdbKey(for: item) != nil || imdbKey(for: item) != nil
-            if !hasExternalID, let key = fallbackKey(for: item) {
+            if let key = fallbackKey(for: item) {
                 if let owner = fallbackOwners[key] {
-                    union(index, owner)
+                    if !hasConflictingExternalIDs(items[index], items[owner]) {
+                        union(index, owner)
+                    }
                 } else {
                     fallbackOwners[key] = index
                 }
@@ -77,6 +78,16 @@ public struct CatalogUnifier: Sendable {
     }
 
     // MARK: - Match keys
+
+    private func hasConflictingExternalIDs(_ lhs: UnifiedMediaItem, _ rhs: UnifiedMediaItem) -> Bool {
+        if let l = tmdbKey(for: lhs), let r = tmdbKey(for: rhs), l != r {
+            return true
+        }
+        if let l = imdbKey(for: lhs), let r = imdbKey(for: rhs), l != r {
+            return true
+        }
+        return false
+    }
 
     private func tmdbKey(for item: UnifiedMediaItem) -> String? {
         externalKey(prefix: "tmdb", kind: item.kind, id: item.externalIDs.tmdbID)

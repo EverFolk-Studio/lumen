@@ -129,12 +129,16 @@ struct SectionHeader: View {
 /// 2:3 poster card used on every shelf and in the library grid.
 struct MediaPosterCard: View {
     let item: UnifiedMediaItem
+    var onPlay: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
             ZStack(alignment: .topTrailing) {
-                RemoteArtwork(url: item.posterURL, symbol: item.kind.symbolName)
+                Color.clear
                     .aspectRatio(2 / 3, contentMode: .fit)
+                    .overlay {
+                        RemoteArtwork(url: item.posterURL, symbol: item.kind.symbolName)
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
@@ -146,9 +150,29 @@ struct MediaPosterCard: View {
                         .padding(6)
                 }
 
-                if let progress = item.progressFraction {
-                    VStack {
+                VStack {
+                    Spacer()
+                    HStack(alignment: .bottom) {
                         Spacer()
+                        if let onPlay {
+                            Button(action: onPlay) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(LumenTheme.Colors.onAccent)
+                                    .frame(width: 34, height: 34)
+                                    .background(LumenTheme.Colors.accent, in: Circle())
+                                    .overlay {
+                                        Circle().stroke(Color.black.opacity(0.2), lineWidth: 1)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Reproducir \(item.title)")
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, item.progressFraction != nil ? 4 : 8)
+
+                    if let progress = item.progressFraction {
                         LumenProgressBar(value: progress)
                             .padding(.horizontal, 8)
                             .padding(.bottom, 7)
@@ -201,8 +225,11 @@ struct AudiobookCoverCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
             ZStack(alignment: .bottom) {
-                RemoteArtwork(url: item.coverURL, symbol: "headphones")
+                Color.clear
                     .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        RemoteArtwork(url: item.coverURL, symbol: "headphones")
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)

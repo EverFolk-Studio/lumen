@@ -228,12 +228,12 @@ public struct JellyfinMediaClient: Sendable {
     // MARK: Reads
 
     public func resolveUserID(preferredUsername: String?) async throws -> String {
-        if let data = try? await get("Users/Me"),
+        if let data = try? await get("Users/Me", timeout: 5),
            let user = try? MediaJSON.decode(JellyfinUser.self, from: data) {
             return user.id
         }
 
-        let data = try await get("Users")
+        let data = try await get("Users", timeout: 20)
         let users = try MediaJSON.decode([JellyfinUser].self, from: data)
         if let username = preferredUsername?.trimmingCharacters(in: .whitespacesAndNewlines),
            !username.isEmpty,
@@ -261,9 +261,10 @@ public struct JellyfinMediaClient: Sendable {
             queryItems: [
                 URLQueryItem(name: "limit", value: "24"),
                 URLQueryItem(name: "mediaTypes", value: "Video"),
-                URLQueryItem(name: "fields", value: Self.itemFields),
+                URLQueryItem(name: "fields", value: Self.libraryItemFields),
                 URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
-            ]
+            ],
+            timeout: 90
         )
         return Self.mediaItems(
             from: try Self.decodeItems(from: data),
@@ -280,9 +281,10 @@ public struct JellyfinMediaClient: Sendable {
             queryItems: [
                 URLQueryItem(name: "limit", value: "24"),
                 URLQueryItem(name: "includeItemTypes", value: "Movie,Series"),
-                URLQueryItem(name: "fields", value: Self.itemFields),
+                URLQueryItem(name: "fields", value: Self.libraryItemFields),
                 URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
-            ]
+            ],
+            timeout: 90
         )
         return Self.mediaItems(
             from: try Self.decodeLatest(from: data),
@@ -303,9 +305,10 @@ public struct JellyfinMediaClient: Sendable {
                 URLQueryItem(name: "recursive", value: "true"),
                 URLQueryItem(name: "includeItemTypes", value: "Movie,Series"),
                 URLQueryItem(name: "limit", value: "40"),
-                URLQueryItem(name: "fields", value: Self.itemFields),
+                URLQueryItem(name: "fields", value: Self.libraryItemFields),
                 URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
-            ]
+            ],
+            timeout: 90
         )
         return Self.mediaItems(
             from: try Self.decodeItems(from: data),
@@ -326,9 +329,10 @@ public struct JellyfinMediaClient: Sendable {
                 URLQueryItem(name: "limit", value: "500"),
                 URLQueryItem(name: "sortBy", value: "DateCreated"),
                 URLQueryItem(name: "sortOrder", value: "Descending"),
-                URLQueryItem(name: "fields", value: Self.itemFields),
+                URLQueryItem(name: "fields", value: Self.libraryItemFields),
                 URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
-            ]
+            ],
+            timeout: 90
         )
         return Self.mediaItems(
             from: try Self.decodeItems(from: data),
@@ -340,16 +344,18 @@ public struct JellyfinMediaClient: Sendable {
     }
 
     private static let itemFields = "Overview,Genres,ProviderIds,MediaSources,Taglines,DateCreated"
+    private static let libraryItemFields = "Overview,Genres,ProviderIds,DateCreated"
 
     // MARK: Requests
 
-    private func get(_ path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
+    private func get(_ path: String, queryItems: [URLQueryItem] = [], timeout: TimeInterval = 45) async throws -> Data {
         guard let url = MediaRequest.url(baseURL: baseURL, path: path, queryItems: queryItems) else {
             throw MediaClientError.invalidURL
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
         request.setValue(
