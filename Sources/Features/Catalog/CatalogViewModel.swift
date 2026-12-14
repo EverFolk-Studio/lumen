@@ -1,0 +1,201 @@
+import LumenCore
+import Foundation
+import Observation
+
+/// Presentation state for unified Home, Library, and Search views.
+/// All concurrent fetching, credential lookup, and cross-server unification
+/// live in `MediaCatalogRepository`.
+@MainActor
+@Observable
+final class CatalogViewModel {
+    @ObservationIgnored private let repository: MediaCatalogRepository
+    @ObservationIgnored private var loadGeneration = UUID()
+    @ObservationIgnored private var libraryGeneration = UUID()
+    @ObservationIgnored private var searchGeneration = UUID()
+    @ObservationIgnored private var loadedLibraryServerIDs: Set<UUID> = []
+
+    var continueWatching: [UnifiedMediaItem] = []
+    var recentlyAdded: [UnifiedMediaItem] = []
+    var audiobooksInProgress: [AudiobookItem] = []
+    var libraries: [MediaLibrary] = []
+    var libraryItems: [UnifiedMediaItem] = []
+    var allAudiobooks: [AudiobookItem] = []
+
+    var searchItems: [UnifiedMediaItem] = []
+    var searchAudiobooks: [AudiobookItem] = []
+
+    var issues: [CatalogIssue] = []
+    var searchIssues: [CatalogIssue] = []
+
+    var isLoading = false
+    var isLoadingLibrary = false
+    var isSearching = false
+    var hasLoaded = false
+    var lastUpdated: Date?
+
+    var isOffline: Bool {
+        issues.contains(where: \.isOffline)
+    }
+
+    var featuredItem: UnifiedMediaItem? {
+        continueWatching.first(where: { $0.backdropURL != nil })
+            ?? continueWatching.first
+            ?? recentlyAdded.first(where: { $0.backdropURL != nil })
+            ?? recentlyAdded.first
+    }
+
+    var hasHomeContent: Bool {
+        !continueWatching.isEmpty || !recentlyAdded.isEmpty || !audiobooksInProgress.isEmpty
+    }
+
+    init(
+        keychain: KeychainService = .shared,
+        unifier: CatalogUnifier = CatalogUnifier()
+    ) {
+        self.repository = MediaCatalogRepository(
+            sessionStore: ServerSessionStore(keychain: keychain),
+            unifier: unifier
+        )
+    }
+
+    init(repository: MediaCatalogRepository) {
+        self.repository = repository
+    }
+
+    // MARK: - Home
+
+    func load(servers: [ServerConnectionSnapshot], force: Bool = false) async {
+        guard !servers.isEmpty else {
+            reset()
+            return
+        }
+        if isLoading && !force { return }
+
+        isLoading = true
+        let generation = UUID()
+        loadGeneration = generation
+        let result = await repository.loadHome(servers: servers)
+
+        guard loadGeneration == generation else { return }
+
+        issues = result.issues
+        continueWatching = result.continueWatching
+        recentlyAdded = result.recentlyAdded
+        audiobooksInProgress = result.audiobooksInProgress
+        mergeLibraries(result.libraries)
+
+        isLoading = false
+        hasLoaded = true
+        lastUpdated = .now
+    }
+
+    func reload(servers: [ServerConnectionSnapshot]) async {
+        loadedLibraryServerIDs.removeAll()
+        await load(servers: servers, force: true)
+    }
+
+    // MARK: - Library
+
+    func loadLibrary(servers: [ServerConnectionSnapshot], force: Bool = false) async {
+        guard !servers.isEmpty else { return }
+        let pending = servers.filter { force || !loadedLibraryServerIDs.contains($0.id) }
+        guard !pending.isEmpty else { return }
+
+        isLoadingLibrary = true
+        let generation = UUID()
+        libraryGeneration = generation
+        let result = await repository.loadLibrary(servers: pending)
+
+        guard libraryGeneration == generation else { return }
+
+        libraryItems = result.videos
+        allAudiobooks = result.audiobooks
+        mergeLibraries(result.libraries)
+
+        for issue in result.issues where !issues.contains(issue) {
+            issues.append(issue)
+        }
+        for id in result.loadedServerIDs {
+            loadedLibraryServerIDs.insert(id)
+        }
+
+        isLoadingLibrary = false
+        hasLoaded = true
+        lastUpdated = .now
+    }
+
+    // MARK: - Search
+
+    func search(_ rawQuery: String, servers: [ServerConnectionSnapshot]) async {
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !servers.isEmpty, query.count >= 2 else {
+            clearSearch()
+            return
+        }
+
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+        } catch {
+            return
+        }
+
+        let generation = UUID()
+        searchGeneration = generation
+        isSearching = true
+
+        let result = await repository.search(query: query, servers: servers)
+        guard searchGeneration == generation else { return }
+
+        searchItems = result.items.sorted {
+            $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+        searchAudiobooks = result.audiobooks
+        searchIssues = result.issues
+        isSearching = false
+    }
+
+    func clearSearch() {
+        searchGeneration = UUID()
+        searchItems = []
+        searchAudiobooks = []
+        searchIssues = []
+        isSearching = false
+    }
+
+    func reset() {
+        loadGeneration = UUID()
+        libraryGeneration = UUID()
+        searchGeneration = UUID()
+        loadedLibraryServerIDs.removeAll()
+        continueWatching = []
+        recentlyAdded = []
+        audiobooksInProgress = []
+        libraries = []
+        libraryItems = []
+        allAudiobooks = []
+        clearSearch()
+        issues = []
+        isLoading = false
+        isLoadingLibrary = false
+        hasLoaded = false
+        lastUpdated = nil
+    }
+
+    private func mergeLibraries(_ incoming: [MediaLibrary]) {
+        var merged = libraries
+        for library in incoming {
+            let exists = merged.contains {
+                $0.serverID == library.serverID && $0.id == library.id
+            }
+            if !exists {
+                merged.append(library)
+            }
+        }
+        libraries = merged.sorted { lhs, rhs in
+            if lhs.serverName != rhs.serverName {
+                return lhs.serverName.localizedStandardCompare(rhs.serverName) == .orderedAscending
+            }
+            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        }
+    }
+}

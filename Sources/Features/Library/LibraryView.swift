@@ -1,0 +1,473 @@
+import LumenCore
+import SwiftUI
+
+struct LibraryView: View {
+    let catalog: CatalogViewModel
+    let servers: [ServerConnectionSnapshot]
+    let onConnect: () -> Void
+
+    @State private var filter: LibraryFilter = .all
+    @State private var sort: LibrarySort = .recent
+    @State private var serverFilter: UUID?
+    @State private var layout: LibraryLayout = .grid
+
+    var body: some View {
+        NavigationStack {
+            content
+                .lumenScreenBackground()
+                .navigationTitle("Biblioteca")
+                .toolbar { toolbarContent }
+                .navigationDestination(for: LibraryEntry.self) { entry in
+                    switch entry {
+                    case .video(let item):
+                        MediaDetailView(item: item)
+                    case .audiobook(let item):
+                        AudiobookDetailView(item: item)
+                    }
+                }
+                .refreshable {
+                    await catalog.reload(servers: servers)
+                    await catalog.loadLibrary(servers: servers, force: true)
+                }
+                .task(id: serverSignature) {
+                    await catalog.loadLibrary(servers: servers)
+                }
+        }
+        .tint(LumenTheme.Colors.accent)
+    }
+
+    private var serverSignature: String {
+        servers.map { "\($0.id.uuidString)|\($0.baseURLString)" }.joined(separator: ",")
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder
+    private var content: some View {
+        if servers.isEmpty {
+            emptyServers
+        } else if catalog.isLoadingLibrary && catalog.libraryItems.isEmpty && catalog.allAudiobooks.isEmpty {
+            ProgressView("Cargando bibliotecas…")
+                .tint(LumenTheme.Colors.accent)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if entries.isEmpty {
+            emptyFilter
+        } else {
+            libraryScroll
+        }
+    }
+
+    private var libraryScroll: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: LumenTheme.Spacing.md) {
+                if !catalog.issues.isEmpty {
+                    issueBanner
+                }
+
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                    .padding(.horizontal, LumenTheme.Spacing.lg)
+
+                switch layout {
+                case .grid:
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: LumenTheme.Spacing.sm)],
+                        alignment: .leading,
+                        spacing: LumenTheme.Spacing.lg
+                    ) {
+                        ForEach(entries) { entry in
+                            NavigationLink(value: entry) {
+                                switch entry {
+                                case .video(let item):
+                                    MediaPosterCard(item: item)
+                                case .audiobook(let item):
+                                    AudiobookCoverCard(item: item)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, LumenTheme.Spacing.lg)
+
+                case .list:
+                    LazyVStack(spacing: LumenTheme.Spacing.xs) {
+                        ForEach(entries) { entry in
+                            NavigationLink(value: entry) {
+                                LibraryListRow(entry: entry)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, LumenTheme.Spacing.lg)
+                }
+            }
+            .padding(.vertical, LumenTheme.Spacing.md)
+        }
+    }
+
+    private var emptyServers: some View {
+        ContentUnavailableView {
+            Label("Conecta un servidor para continuar", systemImage: "rectangle.stack")
+        } description: {
+            Text("Añade Plex, Jellyfin o Audiobookshelf desde la pestaña Servidores.")
+        } actions: {
+            Button("Ir a Servidores", action: onConnect)
+                .buttonStyle(.borderedProminent)
+                .tint(LumenTheme.Colors.accent)
+                .foregroundStyle(LumenTheme.Colors.onAccent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var emptyFilter: some View {
+        ContentUnavailableView {
+            Label("Sin resultados", systemImage: filter.symbolName)
+        } description: {
+            Text("No hay títulos de este tipo en las bibliotecas conectadas.")
+        } actions: {
+            if filter != .all {
+                Button("Quitar filtro") { filter = .all }
+                    .buttonStyle(.bordered)
+                    .tint(LumenTheme.Colors.accent)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Picker("Tipo", selection: $filter) {
+                ForEach(LibraryFilter.allCases) { option in
+                    Text(option.shortTitle).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 220)
+        }
+
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Section("Ordenar por") {
+                    ForEach(LibrarySort.allCases) { option in
+                        Button {
+                            sort = option
+                        } label: {
+                            Label(
+                                option.title,
+                                systemImage: sort == option ? "checkmark" : option.symbolName
+                            )
+                        }
+                    }
+                }
+
+                Section("Servidor") {
+                    Button {
+                        serverFilter = nil
+                    } label: {
+                        Label("Todos", systemImage: serverFilter == nil ? "checkmark" : "server.rack")
+                    }
+                    ForEach(servers) { server in
+                        Button {
+                            serverFilter = server.id
+                        } label: {
+                            Label(
+                                server.name,
+                                systemImage: serverFilter == server.id ? "checkmark" : server.kind.symbolName
+                            )
+                        }
+                    }
+                }
+
+                Section("Vista") {
+                    Button {
+                        layout = layout == .grid ? .list : .grid
+                    } label: {
+                        Label(
+                            layout == .grid ? "Ver como lista" : "Ver como cuadrícula",
+                            systemImage: layout == .grid ? "list.bullet" : "square.grid.2x2"
+                        )
+                    }
+                }
+            } label: {
+                Label("Opciones", systemImage: "line.3.horizontal.decrease.circle")
+            }
+        }
+    }
+
+    private var issueBanner: some View {
+        Label(
+            catalog.isOffline
+                ? "Sin conexión con algunos servidores. Mostrando lo que ya está cargado."
+                : "Algunos servidores no respondieron al cargar sus bibliotecas.",
+            systemImage: catalog.isOffline ? "wifi.slash" : "exclamationmark.triangle"
+        )
+        .font(.caption)
+        .foregroundStyle(LumenTheme.Colors.secondaryText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(LumenTheme.Spacing.sm)
+        .background(
+            LumenTheme.Colors.surface,
+            in: RoundedRectangle(cornerRadius: LumenTheme.Radius.small, style: .continuous)
+        )
+        .padding(.horizontal, LumenTheme.Spacing.lg)
+    }
+
+    // MARK: - Entries
+
+    private var videos: [UnifiedMediaItem] {
+        let source = catalog.libraryItems.isEmpty ? catalog.recentlyAdded : catalog.libraryItems
+        return source.filter { item in
+            guard item.kind.isVideo else { return false }
+            guard let serverFilter else { return true }
+            return item.sources.contains(where: { $0.serverID == serverFilter })
+        }
+    }
+
+    private var audiobooks: [AudiobookItem] {
+        let source = catalog.allAudiobooks.isEmpty
+            ? catalog.audiobooksInProgress
+            : catalog.allAudiobooks
+        return source.filter { item in
+            guard let serverFilter else { return true }
+            return item.serverID == serverFilter
+        }
+    }
+
+    private var entries: [LibraryEntry] {
+        var values: [LibraryEntry] = []
+        switch filter {
+        case .all:
+            values = videos.map(LibraryEntry.video) + audiobooks.map(LibraryEntry.audiobook)
+        case .movies:
+            values = videos.filter { $0.kind == .movie }.map(LibraryEntry.video)
+        case .series:
+            values = videos.filter { $0.kind == .series }.map(LibraryEntry.video)
+        case .audiobooks:
+            values = audiobooks.map(LibraryEntry.audiobook)
+        }
+
+        switch sort {
+        case .recent:
+            return values.sorted { lhs, rhs in
+                let left = lhs.addedAt ?? .distantPast
+                let right = rhs.addedAt ?? .distantPast
+                if left != right { return left > right }
+                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            }
+        case .title:
+            return values.sorted {
+                $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+        case .rating:
+            return values.sorted { lhs, rhs in
+                let left = lhs.rating ?? -1
+                let right = rhs.rating ?? -1
+                if left != right { return left > right }
+                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            }
+        }
+    }
+
+    private var summary: String {
+        let serverLabel = serverFilter.flatMap { id in servers.first(where: { $0.id == id })?.name }
+            ?? "todos los servidores"
+        return "\(entries.count) títulos · \(serverLabel) · \(sort.title)"
+    }
+}
+
+// MARK: - Models
+
+enum LibraryFilter: String, CaseIterable, Identifiable {
+    case all
+    case movies
+    case series
+    case audiobooks
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "Todo"
+        case .movies: return "Películas"
+        case .series: return "Series"
+        case .audiobooks: return "Audiolibros"
+        }
+    }
+
+    var shortTitle: String { title }
+
+    var symbolName: String {
+        switch self {
+        case .all: return "rectangle.stack"
+        case .movies: return "film"
+        case .series: return "tv"
+        case .audiobooks: return "headphones"
+        }
+    }
+}
+
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case recent
+    case title
+    case rating
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .recent: return "Recientes"
+        case .title: return "Título"
+        case .rating: return "Valoración"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .recent: return "clock"
+        case .title: return "textformat"
+        case .rating: return "star"
+        }
+    }
+}
+
+enum LibraryLayout {
+    case grid
+    case list
+}
+
+enum LibraryEntry: Identifiable, Hashable {
+    case video(UnifiedMediaItem)
+    case audiobook(AudiobookItem)
+
+    var id: String {
+        switch self {
+        case .video(let item): return "video-\(item.id)"
+        case .audiobook(let item): return "audio-\(item.serverID.uuidString)-\(item.id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .video(let item): return item.title
+        case .audiobook(let item): return item.title
+        }
+    }
+
+    var addedAt: Date? {
+        switch self {
+        case .video(let item): return item.addedAt
+        case .audiobook(let item): return item.lastUpdatedAt
+        }
+    }
+
+    var rating: Double? {
+        switch self {
+        case .video(let item): return item.rating
+        case .audiobook: return nil
+        }
+    }
+
+    var audiobookItem: AudiobookItem? {
+        if case .audiobook(let item) = self { return item }
+        return nil
+    }
+}
+
+// MARK: - List row
+
+struct LibraryListRow: View {
+    let entry: LibraryEntry
+
+    var body: some View {
+        HStack(spacing: LumenTheme.Spacing.sm) {
+            artwork
+                .frame(width: 58, height: entryHeight)
+                .clipShape(RoundedRectangle(cornerRadius: LumenTheme.Radius.small, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: LumenTheme.Radius.small, style: .continuous)
+                        .stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LumenTheme.Colors.primaryText)
+                    .lineLimit(2)
+
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                    .lineLimit(1)
+
+                if let tertiary {
+                    Text(tertiary)
+                        .font(.caption2)
+                        .foregroundStyle(LumenTheme.Colors.accent)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: LumenTheme.Spacing.xs)
+
+            trailingBadge
+        }
+        .padding(.vertical, LumenTheme.Spacing.xxs)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        switch entry {
+        case .video(let item):
+            RemoteArtwork(url: item.posterURL, symbol: item.kind.symbolName)
+        case .audiobook(let item):
+            RemoteArtwork(url: item.coverURL, symbol: "headphones")
+        }
+    }
+
+    @ViewBuilder
+    private var trailingBadge: some View {
+        switch entry {
+        case .video(let item):
+            if let kind = item.serverKinds.first {
+                SourceBadge(kind: kind, extraCount: max(item.serverKinds.count - 1, 0))
+            }
+        case .audiobook:
+            SourceBadge(kind: .audiobookshelf)
+        }
+    }
+
+    private var entryHeight: CGFloat {
+        switch entry {
+        case .video: return 84
+        case .audiobook: return 58
+        }
+    }
+
+    private var subtitle: String {
+        switch entry {
+        case .video(let item):
+            let parts = [item.yearLabel, item.kind.pluralName, item.ratingLabel.map { "★ \($0)" }]
+                .compactMap { $0 }
+            return parts.joined(separator: " · ")
+        case .audiobook(let item):
+            let parts = [item.author, item.durationLabel]
+                .compactMap { $0 }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    private var tertiary: String? {
+        switch entry {
+        case .video(let item):
+            return item.sources.first?.resolutionLabel
+        case .audiobook(let item):
+            return item.progressPercentLabel.map { "Escuchado \($0)" }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+*.xcodeproj
+Local.xcconfig
+build_local/
+DerivedData/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+.build/
+**/.build/
