@@ -7,8 +7,11 @@ struct LibraryView: View {
     let onConnect: () -> Void
 
     @State private var filter: LibraryFilter = .all
-    @State private var sort: LibrarySort = .recent
+    @State private var sort: LibrarySort = .title
     @State private var serverFilter: UUID?
+    @State private var selectedLibrary: MediaLibrary?
+    @State private var selectedGenre: String?
+    @State private var searchText = ""
     @State private var layout: LibraryLayout = .grid
 
     var body: some View {
@@ -16,6 +19,7 @@ struct LibraryView: View {
             content
                 .lumenScreenBackground()
                 .navigationTitle("Biblioteca")
+                .searchable(text: $searchText, prompt: "Buscar películas, series, audiolibros…")
                 .toolbar { toolbarContent }
                 .navigationDestination(for: LibraryEntry.self) { entry in
                     switch entry {
@@ -62,6 +66,14 @@ struct LibraryView: View {
             LazyVStack(alignment: .leading, spacing: LumenTheme.Spacing.md) {
                 if !catalog.issues.isEmpty {
                     issueBanner
+                }
+
+                if !catalog.libraries.isEmpty {
+                    libraryChipsBar
+                }
+
+                if !availableGenres.isEmpty {
+                    genreChipsBar
                 }
 
                 Text(summary)
@@ -120,16 +132,128 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var libraryChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: LumenTheme.Spacing.xs) {
+                Button {
+                    selectedLibrary = nil
+                } label: {
+                    Label("Todas las bibliotecas", systemImage: "rectangle.stack")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            selectedLibrary == nil ? LumenTheme.Colors.accent : LumenTheme.Colors.surface,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(selectedLibrary == nil ? LumenTheme.Colors.onAccent : LumenTheme.Colors.primaryText)
+                }
+                .buttonStyle(.plain)
+
+                ForEach(catalog.libraries) { library in
+                    let isSelected = selectedLibrary?.id == library.id && selectedLibrary?.serverID == library.serverID
+                    Button {
+                        selectedLibrary = isSelected ? nil : library
+                        if !isSelected {
+                            switch library.kind {
+                            case .movie: filter = .movies
+                            case .series, .episode: filter = .series
+                            case .audiobook, .podcast: filter = .audiobooks
+                            }
+                        }
+                    } label: {
+                        Label(library.title, systemImage: library.kind.symbolName)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                isSelected ? LumenTheme.Colors.accent : LumenTheme.Colors.surface,
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? LumenTheme.Colors.onAccent : LumenTheme.Colors.primaryText)
+                            .overlay {
+                                if !isSelected {
+                                    Capsule().stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, LumenTheme.Spacing.lg)
+        }
+    }
+
+    private var availableGenres: [String] {
+        var counts: [String: Int] = [:]
+        for item in videos {
+            for genre in item.genres where !genre.isEmpty {
+                counts[genre, default: 0] += 1
+            }
+        }
+        return counts.sorted { $0.value > $1.value }.prefix(12).map(\.key)
+    }
+
+    private var genreChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: LumenTheme.Spacing.xs) {
+                if selectedGenre != nil {
+                    Button {
+                        selectedGenre = nil
+                    } label: {
+                        Label("Todos los géneros", systemImage: "xmark.circle.fill")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(LumenTheme.Colors.elevatedSurface, in: Capsule())
+                            .foregroundStyle(LumenTheme.Colors.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ForEach(availableGenres, id: \.self) { genre in
+                    let isSelected = selectedGenre == genre
+                    Button {
+                        selectedGenre = isSelected ? nil : genre
+                    } label: {
+                        Text(genre)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? LumenTheme.Colors.accent.opacity(0.2) : LumenTheme.Colors.surface,
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? LumenTheme.Colors.accent : LumenTheme.Colors.secondaryText)
+                            .overlay {
+                                Capsule().stroke(
+                                    isSelected ? LumenTheme.Colors.accent : LumenTheme.Colors.separator,
+                                    lineWidth: 1
+                                )
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, LumenTheme.Spacing.lg)
+        }
+    }
+
     private var emptyFilter: some View {
         ContentUnavailableView {
             Label("Sin resultados", systemImage: filter.symbolName)
         } description: {
-            Text("No hay títulos de este tipo en las bibliotecas conectadas.")
+            Text("No hay títulos que coincidan con los filtros actuales.")
         } actions: {
-            if filter != .all {
-                Button("Quitar filtro") { filter = .all }
-                    .buttonStyle(.bordered)
-                    .tint(LumenTheme.Colors.accent)
+            if filter != .all || selectedLibrary != nil || selectedGenre != nil || !searchText.isEmpty {
+                Button("Quitar filtros") {
+                    filter = .all
+                    selectedLibrary = nil
+                    selectedGenre = nil
+                    searchText = ""
+                }
+                .buttonStyle(.bordered)
+                .tint(LumenTheme.Colors.accent)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -220,10 +344,25 @@ struct LibraryView: View {
 
     private var videos: [UnifiedMediaItem] {
         let source = catalog.libraryItems.isEmpty ? catalog.recentlyAdded : catalog.libraryItems
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return source.filter { item in
             guard item.kind.isVideo else { return false }
-            guard let serverFilter else { return true }
-            return item.sources.contains(where: { $0.serverID == serverFilter })
+            if let serverFilter, !item.sources.contains(where: { $0.serverID == serverFilter }) {
+                return false
+            }
+            if let selectedLibrary {
+                guard item.sources.contains(where: { $0.serverID == selectedLibrary.serverID }) else { return false }
+                if selectedLibrary.kind.isVideo && item.kind != selectedLibrary.kind {
+                    return false
+                }
+            }
+            if let selectedGenre, !item.genres.contains(selectedGenre) {
+                return false
+            }
+            if !query.isEmpty, !item.title.localizedCaseInsensitiveContains(query) {
+                return false
+            }
+            return true
         }
     }
 
@@ -231,9 +370,20 @@ struct LibraryView: View {
         let source = catalog.allAudiobooks.isEmpty
             ? catalog.audiobooksInProgress
             : catalog.allAudiobooks
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return source.filter { item in
-            guard let serverFilter else { return true }
-            return item.serverID == serverFilter
+            if let serverFilter, item.serverID != serverFilter {
+                return false
+            }
+            if let selectedLibrary, selectedLibrary.kind == .audiobook, item.serverID != selectedLibrary.serverID {
+                return false
+            }
+            if !query.isEmpty {
+                let matchesTitle = item.title.localizedCaseInsensitiveContains(query)
+                let matchesAuthor = item.author?.localizedCaseInsensitiveContains(query) ?? false
+                if !matchesTitle && !matchesAuthor { return false }
+            }
+            return true
         }
     }
 
@@ -266,6 +416,13 @@ struct LibraryView: View {
             return values.sorted { lhs, rhs in
                 let left = lhs.rating ?? -1
                 let right = rhs.rating ?? -1
+                if left != right { return left > right }
+                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            }
+        case .year:
+            return values.sorted { lhs, rhs in
+                let left = lhs.year ?? 0
+                let right = rhs.year ?? 0
                 if left != right { return left > right }
                 return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
             }
@@ -314,6 +471,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
     case recent
     case title
     case rating
+    case year
 
     var id: String { rawValue }
 
@@ -322,6 +480,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
         case .recent: return "Recientes"
         case .title: return "Título"
         case .rating: return "Valoración"
+        case .year: return "Año"
         }
     }
 
@@ -330,6 +489,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
         case .recent: return "clock"
         case .title: return "textformat"
         case .rating: return "star"
+        case .year: return "calendar"
         }
     }
 }
@@ -367,6 +527,13 @@ enum LibraryEntry: Identifiable, Hashable {
     var rating: Double? {
         switch self {
         case .video(let item): return item.rating
+        case .audiobook: return nil
+        }
+    }
+
+    var year: Int? {
+        switch self {
+        case .video(let item): return item.year
         case .audiobook: return nil
         }
     }

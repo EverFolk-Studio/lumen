@@ -114,6 +114,9 @@ struct HomeView: View {
                 .navigationDestination(for: AudiobookItem.self) { item in
                     AudiobookDetailView(item: item)
                 }
+                .navigationDestination(for: MediaLibrary.self) { library in
+                    LibraryCollectionView(library: library, catalog: catalog, servers: servers)
+                }
                 .refreshable {
                     await catalog.reload(servers: servers)
                 }
@@ -459,30 +462,41 @@ struct HomeView: View {
     private var librarySummary: some View {
         VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
             SectionHeader(title: "Tus bibliotecas")
-            HStack(spacing: LumenTheme.Spacing.sm) {
-                ForEach(catalog.libraries.prefix(4)) { library in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Image(systemName: library.kind.symbolName)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(LumenTheme.Colors.accent)
-                        Text(library.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(LumenTheme.Colors.primaryText)
-                            .lineLimit(2)
-                        Text(library.serverName)
-                            .font(.caption2)
-                            .foregroundStyle(LumenTheme.Colors.secondaryText)
-                            .lineLimit(1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: LumenTheme.Spacing.sm) {
+                    ForEach(catalog.libraries) { library in
+                        NavigationLink(value: library) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: library.kind.symbolName)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(LumenTheme.Colors.accent)
+                                Text(library.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(LumenTheme.Colors.primaryText)
+                                    .lineLimit(1)
+                                Text(library.serverName)
+                                    .font(.caption2)
+                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 148, alignment: .leading)
+                            .padding(LumenTheme.Spacing.md)
+                            .background(
+                                LumenTheme.Colors.surface,
+                                in: RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
+                                    .stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(library.title), \(library.serverName)")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(LumenTheme.Spacing.sm)
-                    .background(
-                        LumenTheme.Colors.surface,
-                        in: RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
-                    )
                 }
+                .padding(.horizontal, LumenTheme.Spacing.lg)
+                .padding(.vertical, LumenTheme.Spacing.xxs)
             }
-            .padding(.horizontal, LumenTheme.Spacing.lg)
         }
     }
 
