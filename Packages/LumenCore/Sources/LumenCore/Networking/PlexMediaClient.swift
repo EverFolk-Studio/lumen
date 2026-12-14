@@ -37,6 +37,7 @@ public struct PlexMediaMetadata: Codable, Sendable {
     public let viewOffset: Int?
     public let lastViewedAt: Int?
     public let addedAt: Int?
+    public let studio: String?
     public let thumb: String?
     public let art: String?
     public let guids: [PlexGuid]?
@@ -47,7 +48,7 @@ public struct PlexMediaMetadata: Codable, Sendable {
         case ratingKey, key, guid, type, title, originalTitle, summary, tagline
         case contentRating, audienceRating
         case grandparentTitle, parentTitle, year, rating, duration
-        case viewOffset, lastViewedAt, addedAt, thumb, art
+        case viewOffset, lastViewedAt, addedAt, studio, thumb, art
         case guids = "Guid"
         case media = "Media"
         case genres = "Genre"
@@ -401,6 +402,7 @@ public struct PlexMediaClient: Sendable {
                 playbackPositionSeconds: position,
                 lastPlayedAt: ServerDateParser.date(fromEpochSeconds: entry.lastViewedAt),
                 addedAt: ServerDateParser.date(fromEpochSeconds: entry.addedAt),
+                studio: entry.studio,
                 sources: [source]
             )
         }

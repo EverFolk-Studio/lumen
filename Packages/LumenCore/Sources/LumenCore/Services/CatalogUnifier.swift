@@ -186,6 +186,7 @@ public struct CatalogUnifier: Sendable {
             playbackPositionSeconds: playback.position,
             lastPlayedAt: playback.lastPlayedAt,
             addedAt: firstValue(\.addedAt),
+            studio: firstNonEmpty(\.studio),
             sources: sources
         )
     }

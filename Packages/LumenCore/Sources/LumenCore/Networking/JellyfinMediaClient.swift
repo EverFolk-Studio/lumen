@@ -98,6 +98,13 @@ public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     }
 }
 
+public struct JellyfinStudio: Codable, Sendable {
+    public let name: String?
+    public enum CodingKeys: String, CodingKey {
+        case name = "Name"
+    }
+}
+
 public struct JellyfinItem: Codable, Sendable {
     public let id: String
     public let name: String?
@@ -111,6 +118,7 @@ public struct JellyfinItem: Codable, Sendable {
     public let runTimeTicks: Int64?
     public let type: String?
     public let genres: [String]?
+    public let studios: [JellyfinStudio]?
     public let imageTags: JellyfinImageTags?
     public let backdropImageTags: [String]?
     public let providerIds: JellyfinProviderIDs?
@@ -134,6 +142,7 @@ public struct JellyfinItem: Codable, Sendable {
         case runTimeTicks = "RunTimeTicks"
         case type = "Type"
         case genres = "Genres"
+        case studios = "Studios"
         case imageTags = "ImageTags"
         case backdropImageTags = "BackdropImageTags"
         case providerIds = "ProviderIds"
@@ -343,8 +352,8 @@ public struct JellyfinMediaClient: Sendable {
         )
     }
 
-    private static let itemFields = "Overview,Genres,ProviderIds,MediaSources,Taglines,DateCreated"
-    private static let libraryItemFields = "Overview,Genres,ProviderIds,DateCreated"
+    private static let itemFields = "Overview,Genres,Studios,ProviderIds,MediaSources,Taglines,DateCreated"
+    private static let libraryItemFields = "Overview,Genres,Studios,ProviderIds,DateCreated"
 
     // MARK: Requests
 
@@ -562,6 +571,7 @@ public struct JellyfinMediaClient: Sendable {
                 playbackPositionSeconds: item.playbackPositionSeconds,
                 lastPlayedAt: ServerDateParser.parseISO8601(item.userData?.lastPlayedDate),
                 addedAt: ServerDateParser.parseISO8601(item.dateCreated),
+                studio: item.studios?.first?.name,
                 sources: [source]
             )
         }

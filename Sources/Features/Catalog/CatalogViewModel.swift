@@ -48,6 +48,39 @@ final class CatalogViewModel {
         !continueWatching.isEmpty || !recentlyAdded.isEmpty || !audiobooksInProgress.isEmpty
     }
 
+    var recentMovies: [UnifiedMediaItem] {
+        recentItems(for: [.movie])
+    }
+
+    var recentSeries: [UnifiedMediaItem] {
+        recentItems(for: [.series, .episode])
+    }
+
+    private func recentItems(for kinds: Set<MediaKind>) -> [UnifiedMediaItem] {
+        var seen = Set<String>()
+        var result: [UnifiedMediaItem] = []
+
+        for item in recentlyAdded where kinds.contains(item.kind) {
+            if seen.insert(item.id).inserted {
+                result.append(item)
+            }
+        }
+
+        if result.count < 20 {
+            let extra = libraryItems
+                .filter { kinds.contains($0.kind) && !seen.contains($0.id) }
+                .sorted { ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast) }
+            for item in extra {
+                if seen.insert(item.id).inserted {
+                    result.append(item)
+                }
+                if result.count >= 24 { break }
+            }
+        }
+
+        return Array(result.prefix(24))
+    }
+
     init(
         keychain: KeychainService = .shared,
         unifier: CatalogUnifier = CatalogUnifier()

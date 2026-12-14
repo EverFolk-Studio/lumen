@@ -192,6 +192,7 @@ public struct UnifiedMediaItem: Identifiable, Hashable, Sendable, Codable {
     public let playbackPositionSeconds: TimeInterval?
     public let lastPlayedAt: Date?
     public let addedAt: Date?
+    public let studio: String?
     public let sources: [MediaSourceCopy]
 
     public init(
@@ -211,6 +212,7 @@ public struct UnifiedMediaItem: Identifiable, Hashable, Sendable, Codable {
         playbackPositionSeconds: TimeInterval? = nil,
         lastPlayedAt: Date? = nil,
         addedAt: Date? = nil,
+        studio: String? = nil,
         sources: [MediaSourceCopy] = []
     ) {
         self.id = id
@@ -229,6 +231,7 @@ public struct UnifiedMediaItem: Identifiable, Hashable, Sendable, Codable {
         self.playbackPositionSeconds = playbackPositionSeconds
         self.lastPlayedAt = lastPlayedAt
         self.addedAt = addedAt
+        self.studio = studio
         self.sources = sources
     }
 
@@ -313,13 +316,14 @@ public struct UnifiedMediaItem: Identifiable, Hashable, Sendable, Codable {
         playbackPositionSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .playbackPositionSeconds)
         lastPlayedAt = try container.decodeIfPresent(Date.self, forKey: .lastPlayedAt)
         addedAt = try container.decodeIfPresent(Date.self, forKey: .addedAt)
+        studio = try container.decodeIfPresent(String.self, forKey: .studio)
         sources = try container.decode([MediaSourceCopy].self, forKey: .sources)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, originalTitle, year, kind, overview, tagline, genres, rating
         case posterURL, backdropURL, externalIDs, durationSeconds, playbackPositionSeconds
-        case lastPlayedAt, addedAt, sources
+        case lastPlayedAt, addedAt, studio, sources
     }
 }
 

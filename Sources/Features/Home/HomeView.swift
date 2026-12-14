@@ -255,11 +255,19 @@ struct HomeView: View {
                     audiobookShelf
                 }
 
-                if !catalog.recentlyAdded.isEmpty {
+                if !catalog.recentMovies.isEmpty {
                     videoShelf(
-                        title: "Añadidos recientemente",
+                        title: "Películas añadidas recientemente",
                         subtitle: nil,
-                        items: catalog.recentlyAdded
+                        items: catalog.recentMovies
+                    )
+                }
+
+                if !catalog.recentSeries.isEmpty {
+                    videoShelf(
+                        title: "Series añadidas recientemente",
+                        subtitle: nil,
+                        items: catalog.recentSeries
                     )
                 }
 
