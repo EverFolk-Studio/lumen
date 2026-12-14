@@ -71,6 +71,24 @@ final class ServersViewModel {
         }
     }
 
+    func renameServer(_ server: ServerConnectionSnapshot, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            let targetID = server.id
+            let descriptor = FetchDescriptor<ServerConnection>(
+                predicate: #Predicate { $0.id == targetID }
+            )
+            if let existing = try modelContext.fetch(descriptor).first {
+                existing.name = trimmed
+                try modelContext.save()
+                loadServers()
+            }
+        } catch {
+            presentMessage("No se pudo renombrar el servidor.")
+        }
+    }
+
     func deleteServer(_ server: ServerConnectionSnapshot) {
         do {
             let connections = try modelContext.fetch(FetchDescriptor<ServerConnection>())
@@ -358,7 +376,12 @@ final class ServersViewModel {
         }
     }
 
-    func signInXtream(baseURL: String, username: String, password: String) async {
+    func signInXtream(
+        baseURL: String,
+        username: String,
+        password: String,
+        customName: String = ""
+    ) async {
         guard !isWorking else { return }
         clearError()
 
@@ -373,6 +396,11 @@ final class ServersViewModel {
         isWorking = true
         defer { isWorking = false }
 
+        let trimmedName = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = trimmedName.isEmpty
+            ? "Xtream · \(ServerURL.displayName(for: credentials.url))"
+            : trimmedName
+
         do {
             let result = try await xtreamAuthClient.authenticate(
                 baseURL: credentials.url,
@@ -381,7 +409,7 @@ final class ServersViewModel {
             )
             try upsertConnection(
                 kind: .xtream,
-                name: "Xtream · \(ServerURL.displayName(for: credentials.url))",
+                name: displayName,
                 baseURLString: credentials.url.absoluteString,
                 username: credentials.username,
                 serverIdentifier: "xtream|\(ServerURL.displayName(for: credentials.url))|\(credentials.username)",

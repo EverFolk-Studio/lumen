@@ -22,6 +22,7 @@ struct AddServerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var kind: ServerKind = .plex
+    @State private var customName = ""
     @State private var baseURL = ""
     @State private var username = ""
     @State private var password = ""
@@ -80,6 +81,22 @@ struct AddServerSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cerrar") {
                         dismiss()
+                    }
+                }
+                if kind != .plex {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button {
+                            submitCurrentServer()
+                        } label: {
+                            if viewModel.isWorking {
+                                ProgressView()
+                            } else {
+                                Text("Añadir")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .disabled(!canSubmitCurrentServer)
+                        .accessibilityLabel("Añadir servidor")
                     }
                 }
             }
@@ -320,6 +337,10 @@ struct AddServerSheet: View {
     @ViewBuilder
     private var xtreamSections: some View {
         Section {
+            TextField("Nombre de la lista (opcional, ej. Deportes)", text: $customName)
+                .textInputAutocapitalization(.words)
+                .accessibilityLabel("Nombre de la lista Xtream")
+
             TextField("http://mi-proveedor.tv:8080", text: $baseURL)
                 .keyboardType(.URL)
                 .textContentType(.URL)
@@ -327,9 +348,9 @@ struct AddServerSheet: View {
                 .autocorrectionDisabled()
                 .accessibilityLabel("URL de Xtream Codes")
         } header: {
-            Text("Servidor")
+            Text("Lista y servidor")
         } footer: {
-            Text("Introduce la URL de tu proveedor Xtream Codes, con el puerto si lo usa.")
+            Text("Pon un nombre para distinguir tus listas. Si lo dejas vacío, se usará el dominio del servidor.")
         }
 
         Section {
@@ -378,23 +399,46 @@ struct AddServerSheet: View {
             } header: {
                 Text("Cuenta")
             } footer: {
-                Text("La contraseña se guarda solo en el Keychain de este dispositivo.")
+                Text("La contraseña se guarda solo en el Keychain de este dispositivo. Pulsa Añadir arriba a la derecha para guardarla.")
             }
         }
+    }
 
-        Section {
-            Button {
-                Task {
-                    await viewModel.signInXtream(
-                        baseURL: baseURL,
-                        username: username,
-                        password: password
-                    )
+    private var canSubmitCurrentServer: Bool {
+        guard acceptedTerms, !viewModel.isWorking, !trimmedBaseURL.isEmpty else { return false }
+        switch kind {
+        case .plex:
+            return false
+        case .jellyfin:
+            return jellyfinMode == .credentials
+                ? !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                : true
+        case .audiobookshelf, .xtream:
+            return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+        }
+    }
+
+    private func submitCurrentServer() {
+        Task {
+            switch kind {
+            case .plex:
+                break
+            case .jellyfin:
+                if jellyfinMode == .credentials {
+                    await viewModel.signInJellyfin(baseURL: baseURL, username: username, password: password)
+                } else {
+                    await viewModel.beginJellyfinQuickConnect(baseURL: baseURL)
                 }
-            } label: {
-                workingLabel(title: "Añadir servidor", systemImage: "plus.circle.fill")
+            case .audiobookshelf:
+                await viewModel.signInAudiobookshelf(baseURL: baseURL, username: username, password: password)
+            case .xtream:
+                await viewModel.signInXtream(
+                    baseURL: baseURL,
+                    username: username,
+                    password: password,
+                    customName: customName
+                )
             }
-            .disabled(viewModel.isWorking || trimmedBaseURL.isEmpty)
         }
     }
 

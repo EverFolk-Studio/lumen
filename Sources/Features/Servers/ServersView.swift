@@ -11,6 +11,8 @@ struct ServersView: View {
     @State private var isExportingData = false
     @State private var isConfirmingDeleteAll = false
     @State private var complianceNotice: String?
+    @State private var serverToRename: ServerConnectionSnapshot?
+    @State private var renameDraft = ""
 
     init(modelContext: ModelContext) {
         _viewModel = State(initialValue: ServersViewModel(modelContext: modelContext))
@@ -70,6 +72,26 @@ struct ServersView: View {
                 } message: {
                     Text(complianceNotice ?? "")
                 }
+                .alert(
+                    "Renombrar servidor",
+                    isPresented: Binding(
+                        get: { serverToRename != nil },
+                        set: { if !$0 { serverToRename = nil } }
+                    )
+                ) {
+                    TextField("Nombre", text: $renameDraft)
+                    Button("Guardar") {
+                        if let target = serverToRename {
+                            viewModel.renameServer(target, to: renameDraft)
+                        }
+                        serverToRename = nil
+                    }
+                    Button("Cancelar", role: .cancel) {
+                        serverToRename = nil
+                    }
+                } message: {
+                    Text("Elige un nombre para identificar este servidor o lista.")
+                }
                 .alert("No se pudo completar", isPresented: errorAlertBinding) {
                     Button("Aceptar", role: .cancel) {
                         viewModel.errorMessage = nil
@@ -105,6 +127,13 @@ struct ServersView: View {
                             } label: {
                                 Label("Eliminar", systemImage: "trash")
                             }
+                            Button {
+                                renameDraft = server.name
+                                serverToRename = server
+                            } label: {
+                                Label("Renombrar", systemImage: "pencil")
+                            }
+                            .tint(LumenTheme.Colors.accent)
                         }
                     }
                 } header: {
