@@ -39,6 +39,7 @@ final class AudiobookPlayerManager: Sendable {
     private var serverBaseURL: URL?
     private var serverToken: String?
     private var sessionID: String?
+    private var cachedArtwork: (url: URL, image: UIImage)?
     private let playbackClient: AudiobookshelfPlaybackClient
     private let deviceId: String
 
@@ -549,14 +550,26 @@ final class AudiobookPlayerManager: Sendable {
             MPMediaItemPropertyMediaType: MPMediaType.audioBook.rawValue
         ]
 
-        // Artwork - use cover URL if available
-        if let coverURL = audiobook.coverURL,
-           let imageData = try? Data(contentsOf: coverURL),
-           let image = UIImage(data: imageData) {
-            nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        if let coverURL = audiobook.coverURL {
+            if let cached = cachedArtwork, cached.url == coverURL {
+                let image = cached.image
+                nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            } else {
+                loadArtworkIfNeeded(for: coverURL)
+            }
         }
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+    }
+
+    private func loadArtworkIfNeeded(for url: URL) {
+        if let cached = cachedArtwork, cached.url == url { return }
+        Task { [weak self] in
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  let image = UIImage(data: data) else { return }
+            self?.cachedArtwork = (url, image)
+            self?.updateNowPlayingInfo()
+        }
     }
 
     // MARK: - Cleanup
