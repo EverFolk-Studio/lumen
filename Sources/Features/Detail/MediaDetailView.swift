@@ -7,6 +7,9 @@ struct MediaDetailView: View {
     @State private var selectedSourceID: String?
     @State private var isShowingSourcePicker = false
     @State private var playbackRequest: PlaybackRequest?
+    @State private var detailMetadata: MediaDetailMetadata?
+    @State private var isOverviewExpanded = false
+    @State private var isShowingTechDetails = false
 
     init(item: UnifiedMediaItem) {
         self.item = item
@@ -25,29 +28,31 @@ struct MediaDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: LumenTheme.Spacing.lg) {
                 header
+                titleAndGenresSection
                 actionRow
-                metadataPills
+                videoTechSection
 
                 if item.sources.count > 1 {
                     sourceSelector
                 }
 
-                if let source = selectedSource, source.codecSummary != nil || source.progressFraction != nil {
+                if let source = selectedSource, source.progressFraction != nil {
                     selectedSourceDetails(source)
                 }
 
-                if let overview = item.overview, !overview.isEmpty {
+                if let overview = resolvedOverview, !overview.isEmpty {
                     overviewSection(overview)
                 }
 
-                if !item.genres.isEmpty {
-                    genresSection
+                if let people = detailMetadata?.people, !people.isEmpty {
+                    castSection(people)
                 }
 
                 if item.sources.count > 1 {
                     allSourcesSection
                 }
             }
+            .containerRelativeFrame(.horizontal)
             .padding(.bottom, LumenTheme.Spacing.xxl)
         }
         .ignoresSafeArea(edges: .top)
@@ -66,6 +71,9 @@ struct MediaDetailView: View {
         .fullScreenCover(item: $playbackRequest) { request in
             VideoPlayerView(request: request)
         }
+        .task(id: selectedSource?.id) {
+            await loadDetailMetadata()
+        }
         .sensoryFeedback(.selection, trigger: selectedSourceID)
     }
 
@@ -76,32 +84,72 @@ struct MediaDetailView: View {
             CinematicBackdrop(
                 url: item.backdropURL ?? item.posterURL,
                 symbol: item.kind.symbolName,
-                height: 380
+                height: 360
             )
 
-            VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
-                Text(item.kind.displayName.uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(1.8)
-                    .foregroundStyle(LumenTheme.Colors.accent)
+            HStack(spacing: 8) {
+                if let official = detailMetadata?.officialRating, !official.isEmpty {
+                    MediaPill(text: official)
+                }
+                if let rating = detailMetadata?.communityRating ?? item.rating, rating > 0 {
+                    MediaPill(text: String(format: "%.1f", rating), symbol: "star.fill", emphasised: true)
+                }
+                if let critic = detailMetadata?.criticRating, critic > 0 {
+                    MediaPill(text: "\(Int(critic.rounded()))%", symbol: "flame.fill")
+                }
+            }
+            .padding(.horizontal, LumenTheme.Spacing.lg)
+            .padding(.bottom, LumenTheme.Spacing.sm)
+        }
+    }
 
-                Text(item.title)
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .foregroundStyle(LumenTheme.Colors.primaryText)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.7)
+    private var titleAndGenresSection: some View {
+        VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
+            Text(item.title)
+                .font(.system(.title, design: .rounded, weight: .bold))
+                .foregroundStyle(LumenTheme.Colors.primaryText)
+                .lineLimit(3)
+                .minimumScaleFactor(0.75)
 
+            HStack(spacing: 8) {
+                if let year = item.yearLabel {
+                    Text(year)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(LumenTheme.Colors.secondaryText)
+                }
                 if let original = item.originalTitle,
                    !original.isEmpty,
                    original.caseInsensitiveCompare(item.title) != .orderedSame {
-                    Text(original)
+                    Text("· \(original)")
                         .font(.subheadline)
                         .foregroundStyle(LumenTheme.Colors.secondaryText)
                         .lineLimit(1)
                 }
             }
-            .padding(LumenTheme.Spacing.lg)
+
+            if !item.genres.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(item.genres, id: \.self) { genre in
+                            Text(genre)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(LumenTheme.Colors.primaryText)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    LumenTheme.Colors.elevatedSurface,
+                                    in: Capsule()
+                                )
+                                .overlay {
+                                    Capsule().stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                                }
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
+        .padding(.horizontal, LumenTheme.Spacing.lg)
     }
 
     private var actionRow: some View {
@@ -109,10 +157,13 @@ struct MediaDetailView: View {
             Button {
                 startPlayback(selectedSource)
             } label: {
-                Label(playButtonTitle, systemImage: "play.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, LumenTheme.Spacing.sm)
+                HStack(spacing: 8) {
+                    Text(playButtonTitle)
+                    Image(systemName: "play.circle.fill")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, LumenTheme.Spacing.sm)
             }
             .buttonStyle(.borderedProminent)
             .tint(LumenTheme.Colors.accent)
@@ -123,23 +174,26 @@ struct MediaDetailView: View {
                 Button {
                     isShowingSourcePicker = true
                 } label: {
-                    Label("Versiones", systemImage: "rectangle.stack")
-                        .font(.subheadline.weight(.semibold))
+                    Image(systemName: "list.bullet")
+                        .font(.headline)
                         .padding(.vertical, LumenTheme.Spacing.sm)
+                        .padding(.horizontal, 4)
                 }
                 .buttonStyle(.bordered)
                 .tint(LumenTheme.Colors.accent)
                 .controlSize(.large)
+                .accessibilityLabel("Versiones")
             }
         }
         .padding(.horizontal, LumenTheme.Spacing.lg)
     }
 
     private var playButtonTitle: String {
-        guard let progress = item.progressFraction, progress > 0.01, progress < 0.98 else {
-            return "Reproducir"
+        let durationText = item.durationLabel
+        if let progress = item.progressFraction, progress > 0.01, progress < 0.98 {
+            return durationText.map { "Continuar · \($0)" } ?? "Continuar"
         }
-        return "Continuar"
+        return durationText ?? "Reproducir"
     }
 
     private func startPlayback(_ source: MediaSourceCopy?) {
@@ -158,31 +212,142 @@ struct MediaDetailView: View {
         return position
     }
 
-    // MARK: - Metadata
+    // MARK: - Video Tech & Detail Loading
 
-    private var metadataPills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if let year = item.yearLabel {
-                    MediaPill(text: year)
+    private var resolvedOverview: String? {
+        if let detailed = detailMetadata?.overview, !detailed.isEmpty {
+            return detailed
+        }
+        return item.overview
+    }
+
+    private var videoTechBadges: [(symbol: String, text: String)] {
+        var badges: [(String, String)] = []
+        if let bytes = detailMetadata?.fileSizeBytes, bytes > 0 {
+            let formatted = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            badges.append(("film", formatted))
+        }
+        if let dims = detailMetadata?.dimensionsLabel ?? selectedSource?.resolutionLabel ?? item.bestResolutionLabel {
+            badges.append(("rectangle.inset.filled", dims))
+        }
+        if let dr = detailMetadata?.dynamicRangeLabel {
+            badges.append(("paintpalette", dr))
+        } else if selectedSource?.isHDR == true || item.hasHDR {
+            badges.append(("paintpalette", "HDR"))
+        }
+        if let codec = detailMetadata?.videoCodec ?? selectedSource?.videoCodecLabel {
+            badges.append(("chevron.left.forwardslash.chevron.right", codec))
+        }
+        if let bitrate = detailMetadata?.bitrateMbps, bitrate > 0 {
+            badges.append(("speedometer", String(format: "%.2f Mbps", bitrate)))
+        }
+        if let fps = detailMetadata?.frameRate, fps > 0 {
+            let fpsText = fps.rounded() == fps ? "\(Int(fps)) fps" : String(format: "%.2f fps", fps)
+            badges.append(("play.rectangle", fpsText))
+        }
+        return badges
+    }
+
+    @ViewBuilder
+    private var videoTechSection: some View {
+        let badges = videoTechBadges
+        let hasExtra = !(detailMetadata?.audioTracks.isEmpty ?? true) || !(detailMetadata?.subtitleTracks.isEmpty ?? true) || selectedSource != nil
+        if !badges.isEmpty || hasExtra {
+            VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
+                Text("Vídeo")
+                    .font(LumenTheme.Typography.sectionTitle)
+                    .foregroundStyle(LumenTheme.Colors.primaryText)
+
+                if !badges.isEmpty {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 108, maximum: 180), spacing: 8)],
+                        alignment: .leading,
+                        spacing: 8
+                    ) {
+                        ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
+                            MediaPill(text: badge.text, symbol: badge.symbol)
+                        }
+                    }
                 }
-                if let rating = item.ratingLabel {
-                    MediaPill(text: rating, symbol: "star.fill")
-                }
-                if let duration = item.durationLabel {
-                    MediaPill(text: duration, symbol: "clock")
-                }
-                if let resolution = selectedSource?.resolutionLabel ?? item.bestResolutionLabel {
-                    MediaPill(text: resolution, emphasised: true)
-                }
-                if selectedSource?.isHDR == true || item.hasHDR {
-                    MediaPill(text: "HDR")
-                }
-                if item.sources.count > 1 {
-                    MediaPill(text: "\(item.sources.count) versiones", symbol: "rectangle.stack")
+
+                if hasExtra {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isShowingTechDetails.toggle()
+                        }
+                    } label: {
+                        Text(isShowingTechDetails ? "Menos detalles" : "Más detalles")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(LumenTheme.Colors.accent)
+                    }
+                    .buttonStyle(.plain)
+
+                    if isShowingTechDetails {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let source = selectedSource {
+                                Label("Servidor: \(source.serverName) (\(source.serverKind.displayName))", systemImage: source.serverKind.symbolName)
+                                    .font(.caption)
+                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                            }
+                            if let audio = detailMetadata?.audioTracks, !audio.isEmpty {
+                                Label("Audio: \(audio.joined(separator: " · "))", systemImage: "speaker.wave.2")
+                                    .font(.caption)
+                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                            }
+                            if let subs = detailMetadata?.subtitleTracks, !subs.isEmpty {
+                                Label("Subtítulos: \(subs.joined(separator: " · "))", systemImage: "captions.bubble")
+                                    .font(.caption)
+                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                            }
+                        }
+                        .padding(LumenTheme.Spacing.sm)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            LumenTheme.Colors.surface,
+                            in: RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
+                        )
+                    }
                 }
             }
             .padding(.horizontal, LumenTheme.Spacing.lg)
+        }
+    }
+
+    private func loadDetailMetadata() async {
+        guard let source = selectedSource,
+              let baseURL = source.serverBaseURL,
+              let token = source.accessToken else {
+            return
+        }
+        do {
+            switch source.serverKind {
+            case .plex:
+                let client = PlexMediaClient(
+                    baseURL: baseURL,
+                    token: token,
+                    serverID: source.serverID,
+                    serverName: source.serverName
+                )
+                detailMetadata = try await client.fetchItemDetail(ratingKey: source.itemID)
+            case .jellyfin:
+                let client = JellyfinMediaClient(
+                    baseURL: baseURL,
+                    token: token,
+                    serverID: source.serverID,
+                    serverName: source.serverName
+                )
+                let userID = try await client.resolveUserID(preferredUsername: nil)
+                detailMetadata = try await client.fetchItemDetail(
+                    baseURL: baseURL,
+                    token: token,
+                    userID: userID,
+                    itemID: source.itemID
+                )
+            case .audiobookshelf, .xtream:
+                break
+            }
+        } catch {
+            // Keep basic metadata from UnifiedMediaItem on transient errors
         }
     }
 
@@ -324,7 +489,7 @@ struct MediaDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: - Overview
+    // MARK: - Overview & Cast
 
     private func overviewSection(_ overview: String) -> some View {
         VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
@@ -333,43 +498,77 @@ struct MediaDetailView: View {
                     .font(.subheadline.italic())
                     .foregroundStyle(LumenTheme.Colors.accent)
             }
-            Text("Sinopsis")
+            Text("Resumen")
                 .font(LumenTheme.Typography.sectionTitle)
                 .foregroundStyle(LumenTheme.Colors.primaryText)
             Text(overview)
                 .font(LumenTheme.Typography.body)
                 .foregroundStyle(LumenTheme.Colors.secondaryText)
+                .lineLimit(isOverviewExpanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if overview.count > 140 {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isOverviewExpanded.toggle()
+                    }
+                } label: {
+                    Text(isOverviewExpanded ? "Mostrar menos" : "Leer más")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(LumenTheme.Colors.accent)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.horizontal, LumenTheme.Spacing.lg)
     }
 
-    private var genresSection: some View {
-        VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
-            Text("Géneros")
+    private func castSection(_ people: [MediaPerson]) -> some View {
+        VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
+            Text("Reparto y equipo")
                 .font(LumenTheme.Typography.sectionTitle)
                 .foregroundStyle(LumenTheme.Colors.primaryText)
+                .padding(.horizontal, LumenTheme.Spacing.lg)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(item.genres, id: \.self) { genre in
-                        Text(genre)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(LumenTheme.Colors.secondaryText)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                LumenTheme.Colors.elevatedSurface,
-                                in: Capsule()
+                HStack(spacing: LumenTheme.Spacing.sm) {
+                    ForEach(people.prefix(20)) { person in
+                        ZStack(alignment: .bottomLeading) {
+                            RemoteArtwork(url: person.imageURL, symbol: "person.fill")
+                                .frame(width: 108, height: 146)
+                                .clipped()
+
+                            LinearGradient(
+                                colors: [.clear, .black.opacity(0.85)],
+                                startPoint: .center,
+                                endPoint: .bottom
                             )
-                            .overlay {
-                                Capsule().stroke(LumenTheme.Colors.separator, lineWidth: 1)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(person.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if let role = person.role, !role.isEmpty {
+                                    Text(role)
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.75))
+                                        .lineLimit(1)
+                                }
                             }
+                            .padding(8)
+                        }
+                        .frame(width: 108, height: 146)
+                        .clipShape(RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
+                                .stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                        }
                     }
                 }
+                .padding(.horizontal, LumenTheme.Spacing.lg)
             }
         }
-        .padding(.horizontal, LumenTheme.Spacing.lg)
     }
 }
 

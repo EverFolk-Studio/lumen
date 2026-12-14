@@ -38,23 +38,63 @@ public struct JellyfinMediaStream: Codable, Hashable, Sendable {
     public let type: String?
     public let codec: String?
     public let height: Int?
+    public let width: Int?
     public let channels: Int?
+    public let name: String?
     public let videoRange: String?
+    public let videoRangeType: String?
+    public let realFrameRate: Double?
+    public let averageFrameRate: Double?
+    public let bitrate: Int?
 
     public enum CodingKeys: String, CodingKey {
         case type = "Type"
         case codec = "Codec"
         case height = "Height"
+        case width = "Width"
         case channels = "Channels"
+        case name = "Name"
         case videoRange = "VideoRange"
+        case videoRangeType = "VideoRangeType"
+        case realFrameRate = "RealFrameRate"
+        case averageFrameRate = "AverageFrameRate"
+        case bitrate = "Bitrate"
     }
 }
 
 public struct JellyfinMediaSource: Codable, Hashable, Sendable {
     public let mediaStreams: [JellyfinMediaStream]?
+    public let size: Int?
+    public let bitrate: Int?
 
-    public enum CodingKeys: String, CodingKey {
+    public init(
+        mediaStreams: [JellyfinMediaStream]? = nil,
+        size: Int? = nil,
+        bitrate: Int? = nil
+    ) {
+        self.mediaStreams = mediaStreams
+        self.size = size
+        self.bitrate = bitrate
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(mediaStreams, forKey: .mediaStreams)
+        try container.encode(size, forKey: .size)
+        try container.encode(bitrate, forKey: .bitrate)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        mediaStreams = try container.decodeIfPresent([JellyfinMediaStream].self, forKey: .mediaStreams)
+        size = try container.decodeIfPresent(Int.self, forKey: .size)
+        bitrate = try container.decodeIfPresent(Int.self, forKey: .bitrate)
+    }
+
+    private enum CodingKeys: String, CodingKey {
         case mediaStreams = "MediaStreams"
+        case size = "Size"
+        case bitrate = "Bitrate"
     }
 }
 
@@ -65,6 +105,8 @@ public struct JellyfinItem: Codable, Sendable {
     public let overview: String?
     public let taglines: [String]?
     public let productionYear: Int?
+    public let officialRating: String?
+    public let criticRating: Double?
     public let communityRating: Double?
     public let runTimeTicks: Int64?
     public let type: String?
@@ -86,6 +128,8 @@ public struct JellyfinItem: Codable, Sendable {
         case overview = "Overview"
         case taglines = "Taglines"
         case productionYear = "ProductionYear"
+        case officialRating = "OfficialRating"
+        case criticRating = "CriticRating"
         case communityRating = "CommunityRating"
         case runTimeTicks = "RunTimeTicks"
         case type = "Type"
@@ -321,6 +365,104 @@ public struct JellyfinMediaClient: Sendable {
             throw MediaClientError.httpStatus(http.statusCode)
         }
         return data
+    }
+
+    // MARK: - Item Detail
+
+    public func fetchItemDetail(baseURL: URL, token: String, userID: String, itemID: String) async throws -> MediaDetailMetadata {
+        let data = try await get(
+            "Users/\(userID)/Items/\(itemID)",
+            queryItems: [
+                URLQueryItem(name: "IncludeItemTypes", value: "Movie,Series,Episode"),
+                URLQueryItem(name: "Fields", value: "OfficialRating,CriticRating,CommunityRating,Overview,People,MediaSources,Taglines,ProductionYear,RunTimeTicks,MediaStreams,ImageTags"),
+                URLQueryItem(name: "EnableImageTypes", value: "Primary")
+            ]
+        )
+
+        let item = try MediaJSON.decode(JellyfinItem.self, from: data)
+
+        // Decode official/critic/community ratings
+        let officialRating = item.officialRating
+        let criticRating = item.criticRating
+        let communityRating = item.communityRating
+
+        // Decode audio and subtitle tracks from MediaSources, and video stream details
+        var audioTracks: [String] = []
+        var subtitleTracks: [String] = []
+        var videoStream: JellyfinMediaStream?
+        var firstSource: JellyfinMediaSource?
+
+        if let mediaSources = item.mediaSources, !mediaSources.isEmpty {
+            firstSource = mediaSources.first
+            guard let streams = firstSource?.mediaStreams else { return MediaDetailMetadata() }
+
+            for stream in streams where stream.type?.caseInsensitiveCompare("Audio") == .orderedSame {
+                if let codec = stream.codec {
+                    audioTracks.append(codec)
+                }
+            }
+            for stream in streams where stream.type?.caseInsensitiveCompare("Subtitle") == .orderedSame {
+                if let name = stream.name {
+                    subtitleTracks.append(name)
+                }
+            }
+            videoStream = streams.first { $0.type?.caseInsensitiveCompare("Video") == .orderedSame }
+        }
+
+        // Build dimensions/technical info from video stream
+        let width = videoStream?.width
+        let height = videoStream?.height
+        let dimensionsLabel = width != nil && height != nil ? "\(width!) × \(height!)" : nil
+        let bitrateMbps: Double? = firstSource?.size.map { Double($0) / 1_000_000 }
+        let frameRate = videoStream?.realFrameRate ?? videoStream?.averageFrameRate
+        let dynamicRangeLabel: String?
+        if let range = videoStream?.videoRange {
+            dynamicRangeLabel = decodeVideoRange(range)
+        } else {
+            dynamicRangeLabel = nil
+        }
+        let videoCodec = videoStream?.codec
+
+        // Decode file size from media source
+        let fileSizeBytes: Int64?
+        if let size = firstSource?.size {
+            fileSizeBytes = Int64(size)
+        } else if let runTimeTicks = item.runTimeTicks, let bitrate = firstSource?.bitrate {
+            // Estimate: fileSize ≈ bitrate * duration
+            let duration = TimeInterval(runTimeTicks) / 10_000_000
+            fileSizeBytes = Int64(Double(bitrate) * duration)
+        } else {
+            fileSizeBytes = nil
+        }
+
+        // Decode people (cast/crew) - Jellyfin limits people info in item endpoints;
+        // we'll populate from available metadata or leave empty for now.
+
+        return MediaDetailMetadata(
+            officialRating: officialRating,
+            criticRating: criticRating,
+            communityRating: communityRating,
+            fileSizeBytes: fileSizeBytes,
+            dimensionsLabel: dimensionsLabel,
+            bitrateMbps: bitrateMbps,
+            frameRate: frameRate,
+            dynamicRangeLabel: dynamicRangeLabel,
+            videoCodec: videoCodec,
+            audioTracks: audioTracks.isEmpty ? [] : audioTracks,
+            subtitleTracks: subtitleTracks.isEmpty ? [] : subtitleTracks,
+            people: [],
+            overview: item.overview
+        )
+    }
+
+    private func decodeVideoRange(_ range: String?) -> String? {
+        guard let range else { return nil }
+        switch range {
+        case "HDR10", "dolbyvision": return "HDR"
+        case "PQ", "HLG": return "HDR"
+        case "SDR": return "SDR"
+        default: return range
+        }
     }
 
     // MARK: Fixture-friendly decoding

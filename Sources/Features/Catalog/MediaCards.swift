@@ -255,9 +255,12 @@ struct CinematicBackdrop: View {
     var fadeToBackground: Bool = true
 
     var body: some View {
-        RemoteArtwork(url: url, symbol: symbol)
+        Color.clear
             .frame(height: height)
             .frame(maxWidth: .infinity)
+            .overlay {
+                RemoteArtwork(url: url, symbol: symbol)
+            }
             .overlay {
                 LinearGradient(
                     colors: [

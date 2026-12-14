@@ -16,26 +16,39 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            content
-                .lumenScreenBackground()
-                .navigationTitle("Biblioteca")
-                .searchable(text: $searchText, prompt: "Buscar películas, series, audiolibros…")
-                .toolbar { toolbarContent }
-                .navigationDestination(for: LibraryEntry.self) { entry in
-                    switch entry {
-                    case .video(let item):
-                        MediaDetailView(item: item)
-                    case .audiobook(let item):
-                        AudiobookDetailView(item: item)
+            VStack(spacing: 0) {
+                if !servers.isEmpty {
+                    Picker("Tipo", selection: $filter) {
+                        ForEach(LibraryFilter.allCases) { option in
+                            Text(option.shortTitle).tag(option)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, LumenTheme.Spacing.lg)
+                    .padding(.vertical, LumenTheme.Spacing.xs)
                 }
-                .refreshable {
-                    await catalog.reload(servers: servers)
-                    await catalog.loadLibrary(servers: servers, force: true)
+                
+                content
+                    .lumenScreenBackground()
+            }
+            .navigationTitle("Biblioteca")
+            .searchable(text: $searchText, prompt: "Buscar películas, series, audiolibros…")
+            .toolbar { toolbarContent }
+            .navigationDestination(for: LibraryEntry.self) { entry in
+                switch entry {
+                case .video(let item):
+                    MediaDetailView(item: item)
+                case .audiobook(let item):
+                    AudiobookDetailView(item: item)
                 }
-                .task(id: serverSignature) {
-                    await catalog.loadLibrary(servers: servers)
-                }
+            }
+            .refreshable {
+                await catalog.reload(servers: servers)
+                await catalog.loadLibrary(servers: servers, force: true)
+            }
+            .task(id: serverSignature) {
+                await catalog.loadLibrary(servers: servers)
+            }
         }
         .tint(LumenTheme.Colors.accent)
     }
@@ -263,36 +276,6 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                ForEach(LibraryFilter.allCases) { option in
-                    Button {
-                        filter = option
-                    } label: {
-                        HStack {
-                            Label(option.title, systemImage: option.symbolName)
-                                .font(.subheadline)
-                            if option == filter {
-                                Image(systemName: "checkmark")
-                                    .font(.caption2)
-                                    .foregroundStyle(LumenTheme.Colors.accent)
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(alignment: .center) {
-                    Label(filter.title, systemImage: filter.symbolName)
-                        .font(.subheadline.weight(.medium))
-                        .accessibilityLabel("Filtrar tipo: \(filter.shortTitle)")
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(LumenTheme.Colors.secondaryText)
-                }
-            }
-            .frame(maxWidth: 220)
-        }
-
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("Ordenar por") {

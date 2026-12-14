@@ -70,7 +70,7 @@ public struct MediaExternalIDs: Codable, Hashable, Sendable {
 }
 
 /// One playable copy of a title on one connected server.
-public struct MediaSourceCopy: Identifiable, Hashable, Sendable {
+public struct MediaSourceCopy: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let serverID: UUID
     public let serverName: String
@@ -130,10 +130,52 @@ public struct MediaSourceCopy: Identifiable, Hashable, Sendable {
         let parts = [videoCodecLabel, audioCodecLabel].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(serverID, forKey: .serverID)
+        try container.encode(serverName, forKey: .serverName)
+        try container.encode(serverKind, forKey: .serverKind)
+        try container.encode(itemID, forKey: .itemID)
+        try container.encodeIfPresent(streamURL, forKey: .streamURL)
+        try container.encodeIfPresent(resolutionLabel, forKey: .resolutionLabel)
+        try container.encodeIfPresent(audioCodecLabel, forKey: .audioCodecLabel)
+        try container.encodeIfPresent(videoCodecLabel, forKey: .videoCodecLabel)
+        try container.encode(isHDR, forKey: .isHDR)
+        try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try container.encodeIfPresent(playbackPositionSeconds, forKey: .playbackPositionSeconds)
+        try container.encodeIfPresent(serverBaseURL, forKey: .serverBaseURL)
+        try container.encodeIfPresent(accessToken, forKey: .accessToken)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        serverID = try container.decode(UUID.self, forKey: .serverID)
+        serverName = try container.decode(String.self, forKey: .serverName)
+        serverKind = try container.decode(ServerKind.self, forKey: .serverKind)
+        itemID = try container.decode(String.self, forKey: .itemID)
+        streamURL = try container.decodeIfPresent(URL.self, forKey: .streamURL)
+        resolutionLabel = try container.decodeIfPresent(String.self, forKey: .resolutionLabel)
+        audioCodecLabel = try container.decodeIfPresent(String.self, forKey: .audioCodecLabel)
+        videoCodecLabel = try container.decodeIfPresent(String.self, forKey: .videoCodecLabel)
+        isHDR = try container.decode(Bool.self, forKey: .isHDR)
+        durationSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .durationSeconds)
+        playbackPositionSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .playbackPositionSeconds)
+        serverBaseURL = try container.decodeIfPresent(URL.self, forKey: .serverBaseURL)
+        accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, serverID, serverName, serverKind, itemID, streamURL, resolutionLabel
+        case audioCodecLabel, videoCodecLabel, isHDR, durationSeconds, playbackPositionSeconds
+        case serverBaseURL, accessToken
+    }
 }
 
 /// A title unified across every connected server.
-public struct UnifiedMediaItem: Identifiable, Hashable, Sendable {
+public struct UnifiedMediaItem: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let title: String
     public let originalTitle: String?
@@ -231,10 +273,58 @@ public struct UnifiedMediaItem: Identifiable, Hashable, Sendable {
     public var yearLabel: String? {
         year.map(String.init)
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(originalTitle, forKey: .originalTitle)
+        try container.encodeIfPresent(year, forKey: .year)
+        try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(overview, forKey: .overview)
+        try container.encodeIfPresent(tagline, forKey: .tagline)
+        try container.encode(genres, forKey: .genres)
+        try container.encodeIfPresent(rating, forKey: .rating)
+        try container.encodeIfPresent(posterURL, forKey: .posterURL)
+        try container.encodeIfPresent(backdropURL, forKey: .backdropURL)
+        try container.encode(externalIDs, forKey: .externalIDs)
+        try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try container.encodeIfPresent(playbackPositionSeconds, forKey: .playbackPositionSeconds)
+        try container.encodeIfPresent(lastPlayedAt, forKey: .lastPlayedAt)
+        try container.encodeIfPresent(addedAt, forKey: .addedAt)
+        try container.encode(sources, forKey: .sources)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        originalTitle = try container.decodeIfPresent(String.self, forKey: .originalTitle)
+        year = try container.decodeIfPresent(Int.self, forKey: .year)
+        kind = try container.decode(MediaKind.self, forKey: .kind)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        tagline = try container.decodeIfPresent(String.self, forKey: .tagline)
+        genres = try container.decode([String].self, forKey: .genres)
+        rating = try container.decodeIfPresent(Double.self, forKey: .rating)
+        posterURL = try container.decodeIfPresent(URL.self, forKey: .posterURL)
+        backdropURL = try container.decodeIfPresent(URL.self, forKey: .backdropURL)
+        externalIDs = try container.decode(MediaExternalIDs.self, forKey: .externalIDs)
+        durationSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .durationSeconds)
+        playbackPositionSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .playbackPositionSeconds)
+        lastPlayedAt = try container.decodeIfPresent(Date.self, forKey: .lastPlayedAt)
+        addedAt = try container.decodeIfPresent(Date.self, forKey: .addedAt)
+        sources = try container.decode([MediaSourceCopy].self, forKey: .sources)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, originalTitle, year, kind, overview, tagline, genres, rating
+        case posterURL, backdropURL, externalIDs, durationSeconds, playbackPositionSeconds
+        case lastPlayedAt, addedAt, sources
+    }
 }
 
 /// A single audiobook (or podcast episode container) from Audiobookshelf.
-public struct AudiobookItem: Identifiable, Hashable, Sendable {
+public struct AudiobookItem: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let serverID: UUID
     public let serverName: String
@@ -303,10 +393,155 @@ public struct AudiobookItem: Identifiable, Hashable, Sendable {
         if let narrator, !narrator.isEmpty { return "Narrado por \(narrator)" }
         return nil
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(serverID, forKey: .serverID)
+        try container.encode(serverName, forKey: .serverName)
+        try container.encode(libraryID, forKey: .libraryID)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(author, forKey: .author)
+        try container.encodeIfPresent(narrator, forKey: .narrator)
+        try container.encodeIfPresent(overview, forKey: .overview)
+        try container.encodeIfPresent(coverURL, forKey: .coverURL)
+        try container.encode(durationSeconds, forKey: .durationSeconds)
+        try container.encode(currentTimeSeconds, forKey: .currentTimeSeconds)
+        try container.encode(isFinished, forKey: .isFinished)
+        try container.encodeIfPresent(lastUpdatedAt, forKey: .lastUpdatedAt)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        serverID = try container.decode(UUID.self, forKey: .serverID)
+        serverName = try container.decode(String.self, forKey: .serverName)
+        libraryID = try container.decode(String.self, forKey: .libraryID)
+        title = try container.decode(String.self, forKey: .title)
+        author = try container.decodeIfPresent(String.self, forKey: .author)
+        narrator = try container.decodeIfPresent(String.self, forKey: .narrator)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        coverURL = try container.decodeIfPresent(URL.self, forKey: .coverURL)
+        durationSeconds = try container.decode(TimeInterval.self, forKey: .durationSeconds)
+        currentTimeSeconds = try container.decode(TimeInterval.self, forKey: .currentTimeSeconds)
+        isFinished = try container.decode(Bool.self, forKey: .isFinished)
+        lastUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastUpdatedAt)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, serverID, serverName, libraryID, title, author, narrator, overview
+        case coverURL, durationSeconds, currentTimeSeconds, isFinished, lastUpdatedAt
+    }
+}
+
+/// A person involved with a media title (actor, director, etc.).
+public struct MediaPerson: Identifiable, Hashable, Sendable, Codable {
+    public let id: String
+    public let name: String
+    public let role: String?
+    public let imageURL: URL?
+
+    public init(id: String, name: String, role: String? = nil, imageURL: URL? = nil) {
+        self.id = id
+        self.name = name
+        self.role = role
+        self.imageURL = imageURL
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        role = try container.decodeIfPresent(String.self, forKey: .role)
+        imageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(role, forKey: .role)
+        try container.encodeIfPresent(imageURL, forKey: .imageURL)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, role, imageURL
+    }
+}
+
+/// Detailed metadata for a media item detail view.
+public struct MediaDetailMetadata: Codable, Equatable, Sendable {
+    public var officialRating: String?
+    public var criticRating: Double?
+    public var communityRating: Double?
+    public var fileSizeBytes: Int64?
+    public var dimensionsLabel: String?
+    public var bitrateMbps: Double?
+    public var frameRate: Double?
+    public var dynamicRangeLabel: String?
+    public var videoCodec: String?
+    public var audioTracks: [String]
+    public var subtitleTracks: [String]
+    public var people: [MediaPerson]
+    public var overview: String?
+
+    public init(
+        officialRating: String? = nil,
+        criticRating: Double? = nil,
+        communityRating: Double? = nil,
+        fileSizeBytes: Int64? = nil,
+        dimensionsLabel: String? = nil,
+        bitrateMbps: Double? = nil,
+        frameRate: Double? = nil,
+        dynamicRangeLabel: String? = nil,
+        videoCodec: String? = nil,
+        audioTracks: [String] = [],
+        subtitleTracks: [String] = [],
+        people: [MediaPerson] = [],
+        overview: String? = nil
+    ) {
+        self.officialRating = officialRating
+        self.criticRating = criticRating
+        self.communityRating = communityRating
+        self.fileSizeBytes = fileSizeBytes
+        self.dimensionsLabel = dimensionsLabel
+        self.bitrateMbps = bitrateMbps
+        self.frameRate = frameRate
+        self.dynamicRangeLabel = dynamicRangeLabel
+        self.videoCodec = videoCodec
+        self.audioTracks = audioTracks
+        self.subtitleTracks = subtitleTracks
+        self.people = people
+        self.overview = overview
+    }
+
+    public static var empty: MediaDetailMetadata {
+        MediaDetailMetadata()
+    }
+}
+
+// MARK: - Codable conformance for MediaDetailMetadata
+
+extension MediaDetailMetadata {
+    public static func == (lhs: MediaDetailMetadata, rhs: MediaDetailMetadata) -> Bool {
+        lhs.officialRating == rhs.officialRating
+            && lhs.criticRating == rhs.criticRating
+            && lhs.communityRating == rhs.communityRating
+            && lhs.fileSizeBytes == rhs.fileSizeBytes
+            && lhs.dimensionsLabel == rhs.dimensionsLabel
+            && lhs.bitrateMbps == rhs.bitrateMbps
+            && lhs.frameRate == rhs.frameRate
+            && lhs.dynamicRangeLabel == rhs.dynamicRangeLabel
+            && lhs.videoCodec == rhs.videoCodec
+            && lhs.audioTracks == rhs.audioTracks
+            && lhs.subtitleTracks == rhs.subtitleTracks
+            && lhs.people == rhs.people
+            && lhs.overview == rhs.overview
+    }
 }
 
 /// One library exposed by a connected server.
-public struct MediaLibrary: Identifiable, Hashable, Sendable {
+public struct MediaLibrary: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let serverID: UUID
     public let serverName: String
@@ -333,9 +568,34 @@ public struct MediaLibrary: Identifiable, Hashable, Sendable {
     public var subtitle: String {
         "\(serverKind.displayName) · \(kind.displayName)"
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(serverID, forKey: .serverID)
+        try container.encode(serverName, forKey: .serverName)
+        try container.encode(serverKind, forKey: .serverKind)
+        try container.encode(title, forKey: .title)
+        try container.encode(kind, forKey: .kind)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        serverID = try container.decode(UUID.self, forKey: .serverID)
+        serverName = try container.decode(String.self, forKey: .serverName)
+        serverKind = try container.decode(ServerKind.self, forKey: .serverKind)
+        title = try container.decode(String.self, forKey: .title)
+        kind = try container.decode(MediaKind.self, forKey: .kind)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, serverID, serverName, serverKind, title, kind
+    }
 }
 
-/// Shared display formatting that stays `Sendable` (no formatter instances).
+// MARK: - Shared display formatting that stays `Sendable` (no formatter instances).
+
 public enum MediaFormat {
     public static func duration(_ seconds: TimeInterval?) -> String? {
         guard let seconds, seconds.isFinite, seconds > 0 else { return nil }

@@ -327,12 +327,24 @@ private struct PlexMediaProvider: MediaProvider {
         if let failure = libraryResult.failure, let issue = issue(for: failure, server: server) {
             issues.append(issue)
         }
-        for library in libraryResult.value ?? [] where library.kind.isVideo {
-            let items = await outcome { try await client.fetchLibraryItems(sectionKey: library.id) }
-            videos.append(contentsOf: items.value ?? [])
-            if let failure = items.failure, let issue = issue(for: failure, server: server) {
-                issues.append(issue)
+        let videoLibraries = (libraryResult.value ?? []).filter { $0.kind.isVideo }
+        let fetchedResults = await withTaskGroup(of: ([UnifiedMediaItem], CatalogIssue?).self) { group in
+            for library in videoLibraries {
+                group.addTask {
+                    let items = await outcome { try await self.client.fetchLibraryItems(sectionKey: library.id) }
+                    let itemIssue = items.failure.flatMap { issue(for: $0, server: self.server) }
+                    return (items.value ?? [], itemIssue)
+                }
             }
+            var collected: [([UnifiedMediaItem], CatalogIssue?)] = []
+            for await result in group {
+                collected.append(result)
+            }
+            return collected
+        }
+        for (items, itemIssue) in fetchedResults {
+            videos.append(contentsOf: items)
+            if let itemIssue { issues.append(itemIssue) }
         }
         return CatalogServerLibraryPayload(
             server: server,
@@ -417,12 +429,24 @@ private struct JellyfinMediaProvider: MediaProvider {
         if let failure = libraryResult.failure, let issue = issue(for: failure, server: server) {
             issues.append(issue)
         }
-        for library in libraryResult.value ?? [] where library.kind.isVideo {
-            let items = await outcome { try await client.fetchLibraryItems(userID: userID, libraryID: library.id) }
-            videos.append(contentsOf: items.value ?? [])
-            if let failure = items.failure, let issue = issue(for: failure, server: server) {
-                issues.append(issue)
+        let videoLibraries = (libraryResult.value ?? []).filter { $0.kind.isVideo }
+        let fetchedResults = await withTaskGroup(of: ([UnifiedMediaItem], CatalogIssue?).self) { group in
+            for library in videoLibraries {
+                group.addTask {
+                    let items = await outcome { try await self.client.fetchLibraryItems(userID: userID, libraryID: library.id) }
+                    let itemIssue = items.failure.flatMap { issue(for: $0, server: self.server) }
+                    return (items.value ?? [], itemIssue)
+                }
             }
+            var collected: [([UnifiedMediaItem], CatalogIssue?)] = []
+            for await result in group {
+                collected.append(result)
+            }
+            return collected
+        }
+        for (items, itemIssue) in fetchedResults {
+            videos.append(contentsOf: items)
+            if let itemIssue { issues.append(itemIssue) }
         }
         return CatalogServerLibraryPayload(
             server: server,

@@ -56,6 +56,7 @@ final class CatalogViewModel {
             sessionStore: ServerSessionStore(keychain: keychain),
             unifier: unifier
         )
+        restoreFromDiskCache()
     }
 
     init(repository: MediaCatalogRepository) {
@@ -87,6 +88,7 @@ final class CatalogViewModel {
         isLoading = false
         hasLoaded = true
         lastUpdated = .now
+        persistToDiskCache()
     }
 
     func reload(servers: [ServerConnectionSnapshot]) async {
@@ -122,6 +124,33 @@ final class CatalogViewModel {
         isLoadingLibrary = false
         hasLoaded = true
         lastUpdated = .now
+        persistToDiskCache()
+    }
+
+    private func restoreFromDiskCache() {
+        guard let cached = DiskCatalogCache.load() else { return }
+        if continueWatching.isEmpty { continueWatching = cached.continueWatching }
+        if recentlyAdded.isEmpty { recentlyAdded = cached.recentVideos }
+        if audiobooksInProgress.isEmpty { audiobooksInProgress = cached.recentAudiobooks }
+        if libraries.isEmpty { libraries = cached.libraries }
+        if libraryItems.isEmpty { libraryItems = cached.libraryItems }
+        if allAudiobooks.isEmpty { allAudiobooks = cached.allAudiobooks }
+        if hasHomeContent || !libraryItems.isEmpty || !allAudiobooks.isEmpty {
+            hasLoaded = true
+        }
+    }
+
+    private func persistToDiskCache() {
+        DiskCatalogCache.save(
+            CachedCatalogSnapshot(
+                continueWatching: continueWatching,
+                recentVideos: recentlyAdded,
+                recentAudiobooks: audiobooksInProgress,
+                libraries: libraries,
+                libraryItems: libraryItems,
+                allAudiobooks: allAudiobooks
+            )
+        )
     }
 
     // MARK: - Search

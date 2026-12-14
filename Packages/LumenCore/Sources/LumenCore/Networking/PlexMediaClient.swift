@@ -29,6 +29,8 @@ public struct PlexMediaMetadata: Codable, Sendable {
     public let parentTitle: String?
     public let summary: String?
     public let tagline: String?
+    public let contentRating: String?
+    public let audienceRating: Double?
     public let year: Int?
     public let rating: Double?
     public let duration: Int?
@@ -43,6 +45,7 @@ public struct PlexMediaMetadata: Codable, Sendable {
 
     public enum CodingKeys: String, CodingKey {
         case ratingKey, key, guid, type, title, originalTitle, summary, tagline
+        case contentRating, audienceRating
         case grandparentTitle, parentTitle, year, rating, duration
         case viewOffset, lastViewedAt, addedAt, thumb, art
         case guids = "Guid"
@@ -74,6 +77,7 @@ public struct PlexMedia: Codable, Hashable, Sendable {
 
 public struct PlexPart: Codable, Hashable, Sendable {
     public let key: String?
+    public let size: Int?
 }
 
 public struct PlexTag: Codable, Hashable, Sendable {
@@ -210,6 +214,74 @@ public struct PlexMediaClient: Sendable {
             serverName: serverName,
             baseURL: baseURL,
             token: token
+        )
+    }
+
+    public func fetchItemDetail(ratingKey: String) async throws -> MediaDetailMetadata {
+        let data = try await get(
+            "library/metadata/\(ratingKey)",
+            queryItems: [
+                URLQueryItem(name: "X-Plex-Token", value: token)
+            ]
+        )
+
+        let metadata = try MediaJSON.decode(PlexMetadataResponse.self, from: data).mediaContainer
+        guard let entry = metadata.metadata?.first else {
+            throw MediaClientError.invalidResponse
+        }
+
+        // Decode ratings: contentRating (e.g. "R"), rating (audience), audienceRating
+        let contentRating = entry.contentRating
+        let rating = entry.rating
+        let audienceRating = entry.audienceRating
+        let summary = entry.summary
+
+        // Build technical details from Media[0].Part[0]
+        let media = entry.media?.first
+        let part = media?.parts?.first
+
+        // Dimensions label (simplified)
+        let dimensionsLabel: String? = nil
+
+        // Bitrate from part size/duration estimation
+        let bitrateMbps: Double?
+        if let size = part?.size, let duration = entry.duration {
+            let durationSeconds = TimeInterval(duration) / 1000
+            bitrateMbps = Double(size) / durationSeconds / 1_000_000
+        } else {
+            bitrateMbps = nil
+        }
+
+        // Frame rate and codec are available through the detailed endpoint;
+        // for now use item-level metadata values
+        let frameRate: Double? = nil
+        let videoCodec: String? = nil
+
+        // Dynamic range label
+        let dynamicRangeLabel: String? = nil
+
+        // Audio and subtitle tracks - available through detailed endpoint
+        let audioTracks: [String] = []
+        let subtitleTracks: [String] = []
+
+        // Note: Plex people/cast roles are available through the metadata endpoint
+        // but may require additional field inclusion. For now, people array is empty.
+        let people: [MediaPerson] = []
+
+        return MediaDetailMetadata(
+            officialRating: contentRating,
+            criticRating: rating,
+            communityRating: audienceRating,
+            fileSizeBytes: nil,
+            dimensionsLabel: dimensionsLabel,
+            bitrateMbps: bitrateMbps,
+            frameRate: frameRate,
+            dynamicRangeLabel: dynamicRangeLabel,
+            videoCodec: videoCodec,
+            audioTracks: audioTracks,
+            subtitleTracks: subtitleTracks,
+            people: people,
+            overview: summary
         )
     }
 
