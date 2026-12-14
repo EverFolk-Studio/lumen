@@ -6,6 +6,8 @@ import SwiftUI
 struct LumenApp: App {
     private let modelContainer: ModelContainer
     @State private var audiobookPlayer = AudiobookPlayerManager()
+    @State private var radioPlayer = RadioPlayerManager()
+    @State private var webCoordinator = TDTWebPlaybackCoordinator()
 
     init() {
         do {
@@ -21,6 +23,8 @@ struct LumenApp: App {
         WindowGroup {
             RootView()
                 .environment(audiobookPlayer)
+                .environment(radioPlayer)
+                .environment(webCoordinator)
         }
         .modelContainer(modelContainer)
     }

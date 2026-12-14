@@ -336,6 +336,10 @@ final class LumenPlayerController {
         if let ts = channel.tsStreamURL {
             candidates.append((.ts, ts))
         }
+        for extra in channel.fallbackStreamURLs where !candidates.contains(where: { $0.url == extra }) {
+            let fmt: XtreamStreamFormat = extra.pathExtension.lowercased() == "ts" ? .ts : .hls
+            candidates.append((fmt, extra))
+        }
         guard let first = candidates.first else {
             errorMessage = "Este canal no tiene una señal HLS o TS disponible."
             return

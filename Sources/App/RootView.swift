@@ -35,6 +35,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(TDTWebPlaybackCoordinator.self) private var webCoordinator
     @Query(sort: \ServerConnection.createdAt, order: .forward) private var connections: [ServerConnection]
 
     @State private var selection: AppTab = .home
@@ -55,18 +56,27 @@ struct RootView: View {
     }
 
     var body: some View {
-        Group {
-            if horizontalSizeClass == .regular {
-                padLayout
-            } else {
-                phoneLayout
+        ZStack(alignment: .bottom) {
+            Group {
+                if horizontalSizeClass == .regular {
+                    padLayout
+                } else {
+                    phoneLayout
+                }
+            }
+            .tint(LumenTheme.Colors.accent)
+            .task(id: refreshToken) {
+                await catalog.load(servers: servers)
+            }
+            .withMiniPlayer()
+
+            RadioMiniPlayerBar()
+                .padding(.bottom, horizontalSizeClass == .regular ? 18 : 64)
+
+            if let activeWebChannel = webCoordinator.activeChannel {
+                InAppWebPlayerOverlay(channel: activeWebChannel)
             }
         }
-        .tint(LumenTheme.Colors.accent)
-        .task(id: refreshToken) {
-            await catalog.load(servers: servers)
-        }
-        .withMiniPlayer()
     }
 
     // MARK: - iPhone

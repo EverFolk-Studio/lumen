@@ -2,7 +2,21 @@ import Foundation
 import LumenCore
 import Observation
 
-/// Manages Spanish TDT channels (TDTChannels + iptv-org merged) and TDT EPG.
+enum TDTMediaKind: String, CaseIterable, Identifiable {
+    case tv
+    case radio
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .tv: return "TV"
+        case .radio: return "Radios"
+        }
+    }
+}
+
+/// Manages Spanish TDT channels (TDTChannels + iptv-org merged), Radios, and TDT EPG.
 @MainActor
 @Observable
 final class TDTViewModel {
@@ -11,8 +25,10 @@ final class TDTViewModel {
     @ObservationIgnored private let client = TDTChannelsClient()
 
     var channels: [TDTChannel] = []
+    var radioChannels: [TDTChannel] = []
     var epgByID: [String: [XtreamEPGProgram]] = [:]
     var favoriteIDs: Set<String> = []
+    var mediaKind: TDTMediaKind = .tv
     var selectedAmbit: String?
     var showsFavoritesOnly = false
     var searchText = ""
@@ -24,10 +40,14 @@ final class TDTViewModel {
         favoriteIDs = Set(saved)
     }
 
+    private var activePool: [TDTChannel] {
+        mediaKind == .tv ? channels : radioChannels
+    }
+
     var ambits: [String] {
         var seen: Set<String> = []
         var result: [String] = []
-        for channel in channels where !channel.ambit.isEmpty {
+        for channel in activePool where !channel.ambit.isEmpty {
             if seen.insert(channel.ambit).inserted {
                 result.append(channel.ambit)
             }
@@ -37,7 +57,7 @@ final class TDTViewModel {
 
     var filteredChannels: [TDTChannel] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return channels.filter { channel in
+        return activePool.filter { channel in
             if showsFavoritesOnly && !favoriteIDs.contains(channel.id) {
                 return false
             }
@@ -62,6 +82,7 @@ final class TDTViewModel {
         do {
             let payload = try await client.fetchAll(forceRefresh: forceRefresh)
             channels = payload.tvChannels
+            radioChannels = payload.radioChannels
             epgByID = payload.epgByID
         } catch {
             errorMessage = error.localizedDescription
@@ -90,10 +111,9 @@ final class TDTViewModel {
         return (now, next)
     }
 
-    /// Bridges stream-backed TDT channels to `XtreamChannel` so `VideoPlayerView`
-    /// can play them with full KSPlayer Direct Play + zapping support.
+    /// Bridges stream-backed TDT channels to `XtreamChannel` with all failover URLs preserved.
     func playbackRequest(for channel: TDTChannel) -> PlaybackRequest? {
-        guard let primary = channel.primaryURL else { return nil }
+        guard channel.primaryURL != nil else { return nil }
         let playable = channels.compactMap { Self.asXtreamChannel($0) }
         guard let mapped = Self.asXtreamChannel(channel) else { return nil }
         return .liveChannel(
@@ -105,6 +125,7 @@ final class TDTViewModel {
 
     private static func asXtreamChannel(_ tdt: TDTChannel) -> XtreamChannel? {
         guard let primary = tdt.primaryURL else { return nil }
+        let fallbacks = Array(tdt.streamURLs.dropFirst())
         return XtreamChannel(
             streamID: abs(tdt.id.hashValue),
             name: tdt.name,
@@ -114,7 +135,8 @@ final class TDTViewModel {
             serverID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             serverName: "TDT España",
             hlsStreamURL: primary,
-            tsStreamURL: tdt.streamURLs.dropFirst().first
+            tsStreamURL: fallbacks.first,
+            fallbackStreamURLs: fallbacks
         )
     }
 }

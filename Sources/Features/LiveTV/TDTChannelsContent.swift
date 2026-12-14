@@ -1,14 +1,16 @@
 import LumenCore
 import SwiftUI
 
-/// TDT España channel browser (TDTChannels + iptv-org merged) with Mediaset web-only support.
+/// TDT España TV & Radio browser (TDTChannels + iptv-org merged) with Mediaset web-only support.
 struct TDTChannelsContent: View {
+    @Environment(RadioPlayerManager.self) private var radioPlayer
     @Bindable var viewModel: TDTViewModel
     let onPlayStream: (PlaybackRequest) -> Void
     let onPlayWeb: (TDTChannel) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
+            kindPicker
             ambitBar
 
             if viewModel.isLoading && viewModel.channels.isEmpty {
@@ -32,8 +34,8 @@ struct TDTChannelsContent: View {
             } else if viewModel.filteredChannels.isEmpty {
                 ContentUnavailableView(
                     "Sin canales",
-                    systemImage: "antenna.radiowaves.left.and.right",
-                    description: Text("No hay canales TDT que coincidan con tu filtro.")
+                    systemImage: viewModel.mediaKind == .radio ? "radio" : "antenna.radiowaves.left.and.right",
+                    description: Text("No hay emisoras o canales que coincidan con tu filtro.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -44,8 +46,11 @@ struct TDTChannelsContent: View {
                                 channel: channel,
                                 epg: viewModel.nowAndNext(for: channel),
                                 isFavorite: viewModel.isFavorite(channel),
+                                isActiveRadio: radioPlayer.currentStation?.id == channel.id && radioPlayer.isPlaying,
                                 onTap: {
-                                    if let request = viewModel.playbackRequest(for: channel) {
+                                    if channel.isRadio {
+                                        radioPlayer.play(channel)
+                                    } else if let request = viewModel.playbackRequest(for: channel) {
                                         onPlayStream(request)
                                     } else if channel.isWebOnly {
                                         onPlayWeb(channel)
@@ -67,6 +72,20 @@ struct TDTChannelsContent: View {
         }
         .refreshable {
             await viewModel.load(forceRefresh: true)
+        }
+    }
+
+    private var kindPicker: some View {
+        Picker("Tipo TDT", selection: $viewModel.mediaKind) {
+            ForEach(TDTMediaKind.allCases) { kind in
+                Text(kind.title).tag(kind)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, LumenTheme.Spacing.lg)
+        .padding(.vertical, LumenTheme.Spacing.xxs)
+        .onChange(of: viewModel.mediaKind) { _, _ in
+            viewModel.selectedAmbit = nil
         }
     }
 
@@ -138,6 +157,7 @@ private struct TDTChannelRow: View {
     let channel: TDTChannel
     let epg: (now: XtreamEPGProgram?, next: XtreamEPGProgram?)
     let isFavorite: Bool
+    let isActiveRadio: Bool
     let onTap: () -> Void
     let onToggleFavorite: () -> Void
 
@@ -150,7 +170,7 @@ private struct TDTChannelRow: View {
                         case .success(let image):
                             image.resizable().scaledToFit()
                         default:
-                            Image(systemName: "tv")
+                            Image(systemName: channel.isRadio ? "radio" : "tv")
                                 .font(.title3)
                                 .foregroundStyle(LumenTheme.Colors.secondaryText)
                         }
@@ -166,15 +186,12 @@ private struct TDTChannelRow: View {
                                 .foregroundStyle(LumenTheme.Colors.primaryText)
                                 .lineLimit(1)
 
-                            Text(channel.isWebOnly ? "WEB" : "DIRECTO")
+                            Text(badgeTitle)
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(
-                                    channel.isWebOnly ? LumenTheme.Colors.accent : LumenTheme.Colors.live,
-                                    in: Capsule()
-                                )
+                                .background(badgeColor, in: Capsule())
                         }
 
                         if let now = epg.now {
@@ -186,9 +203,9 @@ private struct TDTChannelRow: View {
                                 .tint(LumenTheme.Colors.accent)
                                 .scaleEffect(y: 0.7)
                         } else {
-                            Text(channel.ambit)
+                            Text(isActiveRadio ? "Sonando en directo" : channel.ambit)
                                 .font(.caption)
-                                .foregroundStyle(LumenTheme.Colors.secondaryText)
+                                .foregroundStyle(isActiveRadio ? LumenTheme.Colors.accent : LumenTheme.Colors.secondaryText)
                                 .lineLimit(1)
                         }
                     }
@@ -215,7 +232,17 @@ private struct TDTChannelRow: View {
         )
         .overlay {
             RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
-                .stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                .stroke(isActiveRadio ? LumenTheme.Colors.accent : LumenTheme.Colors.separator, lineWidth: 1)
         }
+    }
+
+    private var badgeTitle: String {
+        if channel.isRadio { return "RADIO" }
+        return channel.isWebOnly ? "WEB" : "DIRECTO"
+    }
+
+    private var badgeColor: Color {
+        if channel.isRadio || channel.isWebOnly { return LumenTheme.Colors.accent }
+        return LumenTheme.Colors.live
     }
 }

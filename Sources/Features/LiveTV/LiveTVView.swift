@@ -40,6 +40,7 @@ struct LiveTVView: View {
     let servers: [ServerConnectionSnapshot]
     let onConnect: () -> Void
 
+    @Environment(TDTWebPlaybackCoordinator.self) private var webCoordinator
     @State private var viewModel: LiveTVViewModel
     @State private var tdtViewModel = TDTViewModel()
     @State private var source: LiveTVSource
@@ -47,7 +48,6 @@ struct LiveTVView: View {
     @State private var isPresentingCategories = false
     @State private var previewChannel: XtreamChannel?
     @State private var playbackRequest: PlaybackRequest?
-    @State private var webPlayerChannel: TDTChannel?
 
     init(servers: [ServerConnectionSnapshot], onConnect: @escaping () -> Void) {
         self.servers = servers
@@ -98,12 +98,6 @@ struct LiveTVView: View {
                 .fullScreenCover(item: $playbackRequest) { request in
                     VideoPlayerView(request: request)
                 }
-                .fullScreenCover(item: $webPlayerChannel) { channel in
-                    TDTWebPlayerSheet(
-                        channel: channel,
-                        webChannels: tdtViewModel.channels.filter(\.isWebOnly)
-                    )
-                }
         }
         .tint(LumenTheme.Colors.accent)
     }
@@ -140,7 +134,10 @@ struct LiveTVView: View {
                         playbackRequest = request
                     },
                     onPlayWeb: { channel in
-                        webPlayerChannel = channel
+                        webCoordinator.present(
+                            channel: channel,
+                            webChannels: tdtViewModel.channels.filter(\.isWebOnly)
+                        )
                     }
                 )
             } else if viewModel.servers.isEmpty {

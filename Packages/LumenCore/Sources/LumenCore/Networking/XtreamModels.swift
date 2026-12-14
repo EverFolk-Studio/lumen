@@ -159,6 +159,7 @@ public struct XtreamChannel: Codable, Sendable, Hashable, Identifiable {
     public var serverName: String
     public var hlsStreamURL: URL?
     public var tsStreamURL: URL?
+    public var fallbackStreamURLs: [URL] = []
 
     public var id: String { "\(serverID.uuidString)|\(streamID)" }
     public var cacheKey: String { id }
@@ -172,7 +173,8 @@ public struct XtreamChannel: Codable, Sendable, Hashable, Identifiable {
         serverID: UUID = XtreamChannel.unassignedServerID,
         serverName: String = "",
         hlsStreamURL: URL? = nil,
-        tsStreamURL: URL? = nil
+        tsStreamURL: URL? = nil,
+        fallbackStreamURLs: [URL] = []
     ) {
         self.streamID = streamID
         self.name = name
@@ -183,6 +185,7 @@ public struct XtreamChannel: Codable, Sendable, Hashable, Identifiable {
         self.serverName = serverName
         self.hlsStreamURL = hlsStreamURL
         self.tsStreamURL = tsStreamURL
+        self.fallbackStreamURLs = fallbackStreamURLs
     }
 
     public enum CodingKeys: String, CodingKey {
