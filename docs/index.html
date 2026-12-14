@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lumen — EverFolk Studio</title>
+  <meta name="description" content="Cliente multimedia nativo para iPhone e iPad que unifica Plex, Jellyfin, Audiobookshelf y Xtream Codes (Live TV y EPG) con reproducción Direct Play y privacidad local." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Lumen — EverFolk Studio" />
+  <meta property="og:description" content="Películas, series, deporte en directo y audiolibros en una sola app nativa para iPhone e iPad." />
+  <meta property="og:url" content="https://everfolk-studio.github.io/lumen/" />
+  <meta property="og:image" content="https://everfolk-studio.github.io/lumen/assets/header-og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://everfolk-studio.github.io/lumen/assets/header-og.png" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <style>
+    :root {
+      --bg: #070a10;
+      --surface: #0e131c;
+      --border: rgba(255, 255, 255, 0.10);
+      --text: #f5f5f7;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.10), transparent 55%), var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 48px 20px 72px; }
+    .hero { text-align: center; padding: 24px 0 48px; }
+    .hero img.logo { width: 108px; height: 108px; border-radius: 24px; box-shadow: 0 18px 40px rgba(0,0,0,0.55); }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; margin: 18px 0 6px; }
+    h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); margin: 0 0 12px; letter-spacing: -0.02em; }
+    .lead { max-width: 680px; margin: 0 auto 28px; color: var(--muted); font-size: 1.1rem; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 22px; border-radius: 999px; font-weight: 600; text-decoration: none;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: 0.94; }
+    .btn-primary { background: var(--accent); color: #090b0f; }
+    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 28px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 20px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.05rem; color: var(--text); }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .pill { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; margin-bottom: 10px; }
+    footer {
+      margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border);
+      text-align: center; color: var(--muted); font-size: 0.9rem;
+    }
+    footer a { color: var(--accent); text-decoration: none; margin: 0 8px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <img class="logo" src="assets/logo.png" alt="Lumen Logo" />
+      <div class="eyebrow">EverFolk Studio</div>
+      <h1>Lumen</h1>
+      <p class="lead">
+        Tu cine, series, deporte en directo y audiolibros en una sola app nativa para iPhone e iPad.
+        Unifica <strong>Plex</strong>, <strong>Jellyfin</strong>, <strong>Audiobookshelf</strong> y <strong>Xtream Codes</strong> con reproducción directa y privacidad total.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://everfolkstudio.es/sideload" target="_blank" rel="noopener">Instalar vía Sideload</a>
+        <a class="btn btn-secondary" href="https://github.com/EverFolk-Studio/lumen" target="_blank" rel="noopener">Ver en GitHub</a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <span class="pill">Unificado</span>
+        <h3>Plex + Jellyfin en un Home</h3>
+        <p>Un único <em>Seguir viendo</em> y búsqueda global. Si una película está en dos servidores, se muestra una vez y eliges qué copia reproducir.</p>
+      </article>
+      <article class="card">
+        <span class="pill">Direct Play</span>
+        <h3>Motor KSPlayer (4K / HDR)</h3>
+        <p>Reproducción directa de MKV, HDR, pistas múltiples de audio y subtítulos estilizados, con PiP, AirPlay y <em>Stats for Nerds</em>.</p>
+      </article>
+      <article class="card">
+        <span class="pill">Audiobookshelf</span>
+        <h3>Audiolibros y Podcasts</h3>
+        <p>Reproductor dedicado en segundo plano con pantalla bloqueada, capítulos, marcadores, velocidad variable y <em>Sleep Timer</em>.</p>
+      </article>
+      <article class="card">
+        <span class="pill">Live TV</span>
+        <h3>Xtream Codes y Guía EPG</h3>
+        <p>Canales en directo, favoritos, recientes, ocultar categorías, parrilla EPG con caché local y zapping rápido sin salir del vídeo.</p>
+      </article>
+    </section>
+
+    <footer>
+      <p><strong>Lumen</strong> — Desarrollado por <strong>EverFolk Studio</strong>. Cliente multimedia local; no aloja ni distribuye contenido.</p>
+      <p>
+        <a href="privacidad.html">Privacidad</a> ·
+        <a href="terminos.html">Términos y DMCA</a> ·
+        <a href="mailto:contact@everfolkstudio.es">contact@everfolkstudio.es</a>
+      </p>
+    </footer>
+  </main>
+</body>
+</html>

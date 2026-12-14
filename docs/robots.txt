@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://everfolk-studio.github.io/lumen/sitemap.xml
