@@ -234,6 +234,28 @@ public struct AudiobookPlaybackSession: Codable, Sendable {
 
     // MARK: - Helpers
 
+    /// Returns explicit chapters if present, otherwise synthesizes chapters from multi-track audio files.
+    public var resolvedChapters: [AudiobookChapter] {
+        if !chapters.isEmpty {
+            return chapters
+        }
+        guard audioTracks.count > 1 else { return [] }
+        var accumulated: Double = 0
+        return audioTracks.enumerated().map { index, track in
+            let start = accumulated
+            let end = accumulated + track.duration
+            accumulated = end
+            let cleanTitle = track.title
+                .replacingOccurrences(of: "\\.[^.]+$", with: "", options: .regularExpression)
+            return AudiobookChapter(
+                id: "track-\(index)-\(track.id)",
+                title: cleanTitle.isEmpty ? "Capítulo \(index + 1)" : cleanTitle,
+                startSeconds: start,
+                endSeconds: end
+            )
+        }
+    }
+
     /// Total duration across all tracks (fallback to `durationSeconds` if tracks empty).
     public var totalDuration: Double {
         let tracksDuration = audioTracks.reduce(0) { $0 + $1.duration }

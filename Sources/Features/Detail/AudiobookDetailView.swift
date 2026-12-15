@@ -9,6 +9,7 @@ struct AudiobookDetailView: View {
     @Environment(AudiobookPlayerManager.self) private var audiobookPlayer
     @State private var isPlayingThisBook = false
     @State private var showChaptersPreview = false
+    @State private var previewChapters: [AudiobookChapter] = []
 
     private var isCurrentBook: Bool {
         audiobookPlayer.currentAudiobook?.id == item.id
@@ -36,6 +37,9 @@ struct AudiobookDetailView: View {
         }
         .onAppear {
             isPlayingThisBook = isCurrentBook && audiobookPlayer.isPlaying
+        }
+        .task(id: item.id) {
+            await loadPreviewChapters()
         }
     }
 
@@ -282,6 +286,13 @@ struct AudiobookDetailView: View {
         .padding(.horizontal, LumenTheme.Spacing.lg)
     }
 
+    private var displayedChapters: [AudiobookChapter] {
+        if isCurrentBook && !audiobookPlayer.chapters.isEmpty {
+            return audiobookPlayer.chapters
+        }
+        return previewChapters
+    }
+
     private var chaptersPreview: some View {
         VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
             Button {
@@ -292,12 +303,12 @@ struct AudiobookDetailView: View {
                         .font(LumenTheme.Typography.sectionTitle)
                         .foregroundStyle(LumenTheme.Colors.primaryText)
                     Spacer()
-                    if audiobookPlayer.chapters.isEmpty && !isCurrentBook {
+                    if displayedChapters.isEmpty {
                         Text("\(item.durationLabel ?? "—")")
                             .font(.caption)
                             .foregroundStyle(LumenTheme.Colors.secondaryText)
                     } else {
-                        Text("\(audiobookPlayer.chapters.count)")
+                        Text("\(displayedChapters.count)")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(LumenTheme.Colors.accent)
                         Image(systemName: "chevron.right")
@@ -309,18 +320,27 @@ struct AudiobookDetailView: View {
             .buttonStyle(.plain)
             .padding(.horizontal, LumenTheme.Spacing.lg)
 
-            if isCurrentBook && !audiobookPlayer.chapters.isEmpty {
+            if !displayedChapters.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: LumenTheme.Spacing.sm) {
-                        ForEach(audiobookPlayer.chapters.prefix(6)) { chapter in
+                        ForEach(displayedChapters.prefix(6)) { chapter in
                             ChapterPill(
                                 chapter: chapter,
-                                isCurrent: audiobookPlayer.currentChapter?.id == chapter.id,
-                                onTap: { audiobookPlayer.selectChapter(chapter) }
+                                isCurrent: isCurrentBook && audiobookPlayer.currentChapter?.id == chapter.id,
+                                onTap: {
+                                    if isCurrentBook {
+                                        audiobookPlayer.selectChapter(chapter)
+                                    } else {
+                                        Task {
+                                            await playAudiobook()
+                                            audiobookPlayer.selectChapter(chapter)
+                                        }
+                                    }
+                                }
                             )
                         }
-                        if audiobookPlayer.chapters.count > 6 {
-                            Text("+\(audiobookPlayer.chapters.count - 6) más")
+                        if displayedChapters.count > 6 {
+                            Text("+\(displayedChapters.count - 6) más")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(LumenTheme.Colors.secondaryText)
                                 .padding(.horizontal, LumenTheme.Spacing.md)
@@ -337,10 +357,17 @@ struct AudiobookDetailView: View {
         .sheet(isPresented: $showChaptersPreview) {
             NavigationStack {
                 List {
-                    if isCurrentBook {
-                        ForEach(audiobookPlayer.chapters) { chapter in
+                    if !displayedChapters.isEmpty {
+                        ForEach(displayedChapters) { chapter in
                             Button {
-                                audiobookPlayer.selectChapter(chapter)
+                                if isCurrentBook {
+                                    audiobookPlayer.selectChapter(chapter)
+                                } else {
+                                    Task {
+                                        await playAudiobook()
+                                        audiobookPlayer.selectChapter(chapter)
+                                    }
+                                }
                                 showChaptersPreview = false
                             } label: {
                                 HStack {
@@ -353,7 +380,7 @@ struct AudiobookDetailView: View {
                                             .foregroundStyle(LumenTheme.Colors.secondaryText)
                                     }
                                     Spacer()
-                                    if audiobookPlayer.currentChapter?.id == chapter.id {
+                                    if isCurrentBook && audiobookPlayer.currentChapter?.id == chapter.id {
                                         Image(systemName: "play.fill")
                                             .foregroundStyle(LumenTheme.Colors.accent)
                                     }
@@ -366,7 +393,7 @@ struct AudiobookDetailView: View {
                         ContentUnavailableView(
                             "Capítulos no disponibles",
                             systemImage: "list.bullet",
-                            description: Text("Inicia la reproducción para ver los capítulos")
+                            description: Text("Este audiolibro no tiene capítulos registrados en el servidor")
                         )
                         .listRowBackground(LumenTheme.Colors.surface)
                     }
@@ -412,6 +439,27 @@ struct AudiobookDetailView: View {
                     }
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private func loadPreviewChapters() async {
+        let serverID = item.serverID
+        let kindRaw = ServerKind.audiobookshelf.rawValue
+        let descriptor = FetchDescriptor<ServerConnection>(
+            predicate: #Predicate { conn in
+                conn.id == serverID && conn.kindRaw == kindRaw && conn.isActive
+            }
+        )
+        guard let conn = try? modelContext.fetch(descriptor).first,
+              let credentials = try? ServerSessionStore().credentials(for: conn.snapshot) else { return }
+
+        let client = AudiobookshelfPlaybackClient(
+            baseURL: credentials.baseURL,
+            token: credentials.token,
+            deviceId: DeviceIdentity.clientIdentifier
+        )
+        if let details = try? await client.fetchItemDetails(itemID: item.id) {
+            previewChapters = details.resolvedChapters
         }
     }
 

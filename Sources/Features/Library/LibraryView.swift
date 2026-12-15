@@ -120,7 +120,7 @@ struct LibraryView: View {
                 switch layout {
                 case .grid:
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: LumenTheme.Spacing.sm)],
+                        columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: LumenTheme.Spacing.sm, alignment: .top)],
                         alignment: .leading,
                         spacing: LumenTheme.Spacing.lg
                     ) {

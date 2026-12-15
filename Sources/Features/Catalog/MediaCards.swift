@@ -207,6 +207,7 @@ struct MediaPosterCard: View {
             .foregroundStyle(LumenTheme.Colors.secondaryText)
             .lineLimit(1)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -267,6 +268,7 @@ struct AudiobookCoverCard: View {
                     .lineLimit(1)
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(

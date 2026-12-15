@@ -83,15 +83,30 @@ final class AudiobookPlayerManager: Sendable {
             )
 
             // Start playback session (fall back to expanded item details if /play fails)
-            let playbackSession: AudiobookPlaybackSession
+            var playbackSession: AudiobookPlaybackSession
             if let started = try? await client.startPlaybackSession(itemID: audiobook.id) {
                 playbackSession = started
+                if playbackSession.resolvedChapters.isEmpty,
+                   let detailed = try? await client.fetchItemDetails(itemID: audiobook.id),
+                   !detailed.resolvedChapters.isEmpty {
+                    playbackSession = AudiobookPlaybackSession(
+                        id: started.id,
+                        libraryItemID: started.libraryItemID,
+                        audioTracks: started.audioTracks.isEmpty ? detailed.audioTracks : started.audioTracks,
+                        chapters: detailed.resolvedChapters,
+                        currentTimeSeconds: started.currentTimeSeconds,
+                        durationSeconds: started.durationSeconds,
+                        bookmarks: started.bookmarks.isEmpty ? detailed.bookmarks : started.bookmarks,
+                        mediaProgress: started.mediaProgress ?? detailed.mediaProgress,
+                        mediaMetadata: started.mediaMetadata ?? detailed.mediaMetadata
+                    )
+                }
             } else {
                 playbackSession = try await client.fetchItemDetails(itemID: audiobook.id)
             }
             self.session = playbackSession
             self.sessionID = playbackSession.id
-            self.chapters = playbackSession.chapters
+            self.chapters = playbackSession.resolvedChapters
             self.bookmarks = playbackSession.bookmarks
             self.duration = playbackSession.totalDuration
 
