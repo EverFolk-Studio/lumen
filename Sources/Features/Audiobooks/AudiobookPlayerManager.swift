@@ -307,6 +307,7 @@ final class AudiobookPlayerManager: Sendable {
 
         let playerItem = makePlayerItem(url: streamURL, token: token)
         let newPlayer = AVPlayer(playerItem: playerItem)
+        newPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         newPlayer.automaticallyWaitsToMinimizeStalling = true
 
         // Observe track ending for multi-track support
@@ -501,54 +502,68 @@ final class AudiobookPlayerManager: Sendable {
 
         commandCenter.playCommand.isEnabled = true
         commandCenter.playCommand.addTarget { [weak self] _ in
-            self?.play()
+            Task { @MainActor [weak self] in
+                self?.play()
+            }
             return .success
         }
 
         commandCenter.pauseCommand.isEnabled = true
         commandCenter.pauseCommand.addTarget { [weak self] _ in
-            self?.pause()
+            Task { @MainActor [weak self] in
+                self?.pause()
+            }
             return .success
         }
 
         commandCenter.togglePlayPauseCommand.isEnabled = true
         commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
-            self?.togglePlayPause()
+            Task { @MainActor [weak self] in
+                self?.togglePlayPause()
+            }
             return .success
         }
 
         commandCenter.skipForwardCommand.isEnabled = true
         commandCenter.skipForwardCommand.preferredIntervals = [30]
         commandCenter.skipForwardCommand.addTarget { [weak self] _ in
-            self?.skipForward(30)
+            Task { @MainActor [weak self] in
+                self?.skipForward(30)
+            }
             return .success
         }
 
         commandCenter.skipBackwardCommand.isEnabled = true
         commandCenter.skipBackwardCommand.preferredIntervals = [15]
         commandCenter.skipBackwardCommand.addTarget { [weak self] _ in
-            self?.skipBackward(15)
+            Task { @MainActor [weak self] in
+                self?.skipBackward(15)
+            }
             return .success
         }
 
         commandCenter.changePlaybackPositionCommand.isEnabled = true
         commandCenter.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let self = self,
-                  let event = event as? MPChangePlaybackPositionCommandEvent else {
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else {
                 return .commandFailed
             }
-            self.seek(to: event.positionTime)
+            let positionTime = event.positionTime
+            Task { @MainActor [weak self] in
+                self?.seek(to: positionTime)
+            }
             return .success
         }
 
         commandCenter.changePlaybackRateCommand.isEnabled = true
         commandCenter.changePlaybackRateCommand.supportedPlaybackRates = availablePlaybackRates as [NSNumber]
         commandCenter.changePlaybackRateCommand.addTarget { [weak self] event in
-            guard let self = self,
-                  let event = event as? MPChangePlaybackRateCommandEvent else {
+            guard let event = event as? MPChangePlaybackRateCommandEvent else {
                 return .commandFailed
             }
-            self.setPlaybackRate(event.playbackRate)
+            let rate = event.playbackRate
+            Task { @MainActor [weak self] in
+                self?.setPlaybackRate(rate)
+            }
             return .success
         }
     }
@@ -573,8 +588,7 @@ final class AudiobookPlayerManager: Sendable {
 
         if let coverURL = audiobook.coverURL {
             if let cached = cachedArtwork, cached.url == coverURL {
-                let image = cached.image
-                nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                nowPlayingInfo[MPMediaItemPropertyArtwork] = Self.makeArtwork(from: cached.image)
             } else {
                 loadArtworkIfNeeded(for: coverURL)
             }
@@ -583,13 +597,19 @@ final class AudiobookPlayerManager: Sendable {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
     }
 
+    nonisolated private static func makeArtwork(from image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+
     private func loadArtworkIfNeeded(for url: URL) {
         if let cached = cachedArtwork, cached.url == url { return }
-        Task { [weak self] in
+        Task.detached { [weak self] in
             guard let (data, _) = try? await URLSession.shared.data(from: url),
                   let image = UIImage(data: data) else { return }
-            self?.cachedArtwork = (url, image)
-            self?.updateNowPlayingInfo()
+            await MainActor.run { [weak self] in
+                self?.cachedArtwork = (url, image)
+                self?.updateNowPlayingInfo()
+            }
         }
     }
 
