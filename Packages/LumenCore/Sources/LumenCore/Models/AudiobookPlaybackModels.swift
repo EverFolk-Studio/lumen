@@ -15,15 +15,84 @@ public struct AudiobookTrack: Codable, Hashable, Sendable, Identifiable {
     public let channels: Int?
     public let contentUrl: String
 
+    public init(
+        id: String,
+        title: String,
+        duration: Double,
+        path: String,
+        mimeType: String,
+        size: Int64? = nil,
+        bitrate: Int? = nil,
+        sampleRate: Int? = nil,
+        channels: Int? = nil,
+        contentUrl: String
+    ) {
+        self.id = id
+        self.title = title
+        self.duration = duration
+        self.path = path
+        self.mimeType = mimeType
+        self.size = size
+        self.bitrate = bitrate
+        self.sampleRate = sampleRate
+        self.channels = channels
+        self.contentUrl = contentUrl
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let meta = try c.decodeIfPresent(TrackMetadata.self, forKey: .metadata)
+        if let strID = try? c.decode(String.self, forKey: .id) {
+            id = strID
+        } else if let ino = try c.decodeIfPresent(String.self, forKey: .ino), !ino.isEmpty {
+            id = ino
+        } else if let idx = try c.decodeIfPresent(Int.self, forKey: .index) {
+            id = String(idx)
+        } else {
+            id = UUID().uuidString
+        }
+        title = (try c.decodeIfPresent(String.self, forKey: .title)) ?? meta?.filename ?? "Pista"
+        duration = (try c.decodeIfPresent(Double.self, forKey: .duration)) ?? 0
+        path = (try c.decodeIfPresent(String.self, forKey: .path)) ?? meta?.path ?? ""
+        mimeType = (try c.decodeIfPresent(String.self, forKey: .mimeType)) ?? "audio/mpeg"
+        size = (try c.decodeIfPresent(Int64.self, forKey: .size)) ?? meta?.size
+        bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate)
+        sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate)
+        channels = try c.decodeIfPresent(Int.self, forKey: .channels)
+        contentUrl = (try c.decodeIfPresent(String.self, forKey: .contentUrl)) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(duration, forKey: .duration)
+        try c.encode(path, forKey: .path)
+        try c.encode(mimeType, forKey: .mimeType)
+        try c.encodeIfPresent(size, forKey: .size)
+        try c.encodeIfPresent(bitrate, forKey: .bitrate)
+        try c.encodeIfPresent(sampleRate, forKey: .sampleRate)
+        try c.encodeIfPresent(channels, forKey: .channels)
+        try c.encode(contentUrl, forKey: .contentUrl)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, index, ino, title, duration, path, mimeType, size, bitrate, sampleRate, channels, contentUrl, metadata
+    }
+
+    private struct TrackMetadata: Decodable {
+        let filename: String?
+        let path: String?
+        let size: Int64?
+    }
+
     /// Builds a fully authenticated stream URL for this track.
     /// - Parameters:
     ///   - baseURL: Server base URL (e.g., "https://abs.example.com").
     ///   - token: Bearer token for authentication.
     /// - Returns: Absolute URL with `token` query parameter appended.
     public func streamURL(baseURL: URL, token: String) -> URL? {
-        var components = URLComponents(url: baseURL.appendingPathComponent(contentUrl), resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "token", value: token)]
-        return components?.url
+        AudiobookshelfPlaybackClient.buildStreamURL(baseURL: baseURL, contentUrl: contentUrl, token: token)
     }
 }
 
@@ -36,9 +105,44 @@ public struct AudiobookChapter: Codable, Hashable, Sendable, Identifiable {
     public let startSeconds: Double
     public let endSeconds: Double
 
+    public init(id: String, title: String, startSeconds: Double, endSeconds: Double) {
+        self.id = id
+        self.title = title
+        self.startSeconds = startSeconds
+        self.endSeconds = endSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let strID = try? c.decode(String.self, forKey: .id) {
+            id = strID
+        } else if let intID = try? c.decode(Int.self, forKey: .id) {
+            id = String(intID)
+        } else {
+            id = UUID().uuidString
+        }
+        title = (try c.decodeIfPresent(String.self, forKey: .title)) ?? "Capítulo"
+        let s = try c.decodeIfPresent(Double.self, forKey: .start)
+        let sOff = try c.decodeIfPresent(Double.self, forKey: .startSeconds)
+        startSeconds = s ?? sOff ?? 0
+        let e = try c.decodeIfPresent(Double.self, forKey: .end)
+        let eOff = try c.decodeIfPresent(Double.self, forKey: .endSeconds)
+        endSeconds = e ?? eOff ?? 0
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(startSeconds, forKey: .startSeconds)
+        try c.encode(endSeconds, forKey: .endSeconds)
+    }
+
     public enum CodingKeys: String, CodingKey {
         case id
         case title
+        case start
+        case end
         case startSeconds = "startOffset"
         case endSeconds = "endOffset"
     }
@@ -80,6 +184,41 @@ public struct AudiobookPlaybackSession: Codable, Sendable {
     public let bookmarks: [AudiobookBookmark]
     public let mediaProgress: AudiobookMediaProgress?
     public let mediaMetadata: AudiobookMediaMetadata?
+
+    public init(
+        id: String,
+        libraryItemID: String,
+        audioTracks: [AudiobookTrack],
+        chapters: [AudiobookChapter],
+        currentTimeSeconds: Double,
+        durationSeconds: Double,
+        bookmarks: [AudiobookBookmark],
+        mediaProgress: AudiobookMediaProgress? = nil,
+        mediaMetadata: AudiobookMediaMetadata? = nil
+    ) {
+        self.id = id
+        self.libraryItemID = libraryItemID
+        self.audioTracks = audioTracks
+        self.chapters = chapters
+        self.currentTimeSeconds = currentTimeSeconds
+        self.durationSeconds = durationSeconds
+        self.bookmarks = bookmarks
+        self.mediaProgress = mediaProgress
+        self.mediaMetadata = mediaMetadata
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
+        libraryItemID = (try c.decodeIfPresent(String.self, forKey: .libraryItemID)) ?? ""
+        audioTracks = (try c.decodeIfPresent([AudiobookTrack].self, forKey: .audioTracks)) ?? []
+        chapters = (try c.decodeIfPresent([AudiobookChapter].self, forKey: .chapters)) ?? []
+        currentTimeSeconds = (try c.decodeIfPresent(Double.self, forKey: .currentTimeSeconds)) ?? 0
+        durationSeconds = (try c.decodeIfPresent(Double.self, forKey: .durationSeconds)) ?? 0
+        bookmarks = (try c.decodeIfPresent([AudiobookBookmark].self, forKey: .bookmarks)) ?? []
+        mediaProgress = try c.decodeIfPresent(AudiobookMediaProgress.self, forKey: .mediaProgress)
+        mediaMetadata = try c.decodeIfPresent(AudiobookMediaMetadata.self, forKey: .mediaMetadata)
+    }
 
     public enum CodingKeys: String, CodingKey {
         case id
