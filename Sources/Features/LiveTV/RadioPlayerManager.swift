@@ -35,6 +35,7 @@ final class RadioPlayerManager {
         player?.pause()
         let item = AVPlayerItem(url: url)
         let avPlayer = AVPlayer(playerItem: item)
+        avPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         player = avPlayer
         currentStation = station
         errorMessage = nil
@@ -73,7 +74,7 @@ final class RadioPlayerManager {
     private func configureAudioSession() {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.allowAirPlay, .allowBluetoothHFP])
+            try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
         } catch {
             errorMessage = error.localizedDescription

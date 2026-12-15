@@ -105,6 +105,22 @@ public struct JellyfinStudio: Codable, Sendable {
     }
 }
 
+public struct JellyfinPerson: Codable, Sendable {
+    public let id: String?
+    public let name: String?
+    public let role: String?
+    public let type: String?
+    public let primaryImageTag: String?
+
+    public enum CodingKeys: String, CodingKey {
+        case id = "Id"
+        case name = "Name"
+        case role = "Role"
+        case type = "Type"
+        case primaryImageTag = "PrimaryImageTag"
+    }
+}
+
 public struct JellyfinItem: Codable, Sendable {
     public let id: String
     public let name: String?
@@ -119,6 +135,7 @@ public struct JellyfinItem: Codable, Sendable {
     public let type: String?
     public let genres: [String]?
     public let studios: [JellyfinStudio]?
+    public let people: [JellyfinPerson]?
     public let imageTags: JellyfinImageTags?
     public let backdropImageTags: [String]?
     public let providerIds: JellyfinProviderIDs?
@@ -143,6 +160,7 @@ public struct JellyfinItem: Codable, Sendable {
         case type = "Type"
         case genres = "Genres"
         case studios = "Studios"
+        case people = "People"
         case imageTags = "ImageTags"
         case backdropImageTags = "BackdropImageTags"
         case providerIds = "ProviderIds"
@@ -450,8 +468,31 @@ public struct JellyfinMediaClient: Sendable {
             fileSizeBytes = nil
         }
 
-        // Decode people (cast/crew) - Jellyfin limits people info in item endpoints;
-        // we'll populate from available metadata or leave empty for now.
+        let people: [MediaPerson] = (item.people ?? []).compactMap { person in
+            guard let name = person.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty else {
+                return nil
+            }
+            let imageURL: URL?
+            if let pid = person.id, person.primaryImageTag != nil {
+                imageURL = MediaRequest.url(
+                    baseURL: baseURL,
+                    path: "Items/\(pid)/Images/Primary",
+                    queryItems: [
+                        URLQueryItem(name: "maxWidth", value: "300"),
+                        URLQueryItem(name: "api_key", value: token)
+                    ]
+                )
+            } else {
+                imageURL = nil
+            }
+            return MediaPerson(
+                id: person.id ?? name,
+                name: name,
+                role: person.role ?? person.type,
+                imageURL: imageURL
+            )
+        }
 
         return MediaDetailMetadata(
             officialRating: officialRating,
@@ -465,7 +506,7 @@ public struct JellyfinMediaClient: Sendable {
             videoCodec: videoCodec,
             audioTracks: audioTracks.isEmpty ? [] : audioTracks,
             subtitleTracks: subtitleTracks.isEmpty ? [] : subtitleTracks,
-            people: [],
+            people: people,
             overview: item.overview
         )
     }

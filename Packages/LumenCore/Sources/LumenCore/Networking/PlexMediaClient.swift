@@ -18,6 +18,13 @@ public struct PlexLibraryDirectory: Codable, Hashable, Sendable {
 }
 
 /// Plex metadata entry used by hubs, recently added and search.
+public struct PlexRoleTag: Codable, Sendable {
+    public let id: Int?
+    public let tag: String?
+    public let role: String?
+    public let thumb: String?
+}
+
 public struct PlexMediaMetadata: Codable, Sendable {
     public let ratingKey: String?
     public let key: String?
@@ -43,6 +50,7 @@ public struct PlexMediaMetadata: Codable, Sendable {
     public let guids: [PlexGuid]?
     public let media: [PlexMedia]?
     public let genres: [PlexTag]?
+    public let roles: [PlexRoleTag]?
 
     public enum CodingKeys: String, CodingKey {
         case ratingKey, key, guid, type, title, originalTitle, summary, tagline
@@ -52,6 +60,7 @@ public struct PlexMediaMetadata: Codable, Sendable {
         case guids = "Guid"
         case media = "Media"
         case genres = "Genre"
+        case roles = "Role"
     }
 }
 
@@ -265,9 +274,28 @@ public struct PlexMediaClient: Sendable {
         let audioTracks: [String] = []
         let subtitleTracks: [String] = []
 
-        // Note: Plex people/cast roles are available through the metadata endpoint
-        // but may require additional field inclusion. For now, people array is empty.
-        let people: [MediaPerson] = []
+        let people: [MediaPerson] = (entry.roles ?? []).compactMap { role in
+            guard let name = role.tag?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty else {
+                return nil
+            }
+            let imageURL: URL?
+            if let thumb = role.thumb, !thumb.isEmpty {
+                if thumb.hasPrefix("http://") || thumb.hasPrefix("https://") {
+                    imageURL = URL(string: thumb)
+                } else {
+                    imageURL = Self.authenticatedURL(baseURL: baseURL, path: thumb, token: token)
+                }
+            } else {
+                imageURL = nil
+            }
+            return MediaPerson(
+                id: role.id.map(String.init) ?? name,
+                name: name,
+                role: role.role,
+                imageURL: imageURL
+            )
+        }
 
         return MediaDetailMetadata(
             officialRating: contentRating,

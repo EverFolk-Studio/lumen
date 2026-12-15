@@ -145,42 +145,10 @@ struct MediaPosterCard: View {
                             .stroke(LumenTheme.Colors.separator, lineWidth: 1)
                     }
 
-                HStack(alignment: .top, spacing: 4) {
-                    if let studio = item.studio?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !studio.isEmpty {
-                        Text(studio.uppercased())
-                            .font(.system(size: 8.5, weight: .heavy))
-                            .tracking(0.3)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
-                            }
-                            .frame(maxWidth: 76, alignment: .leading)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if let resolution = item.bestResolutionLabel {
-                        Text(item.hasHDR ? "\(resolution) HDR" : resolution)
-                            .font(.system(size: 8.5, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .stroke(Color.white.opacity(0.18), lineWidth: 0.75)
-                            }
-                    } else if let kind = item.serverKinds.first {
-                        SourceBadge(kind: kind, extraCount: max(item.serverKinds.count - 1, 0))
-                    }
+                if let kind = item.serverKinds.first {
+                    SourceBadge(kind: kind, extraCount: max(item.serverKinds.count - 1, 0))
+                        .padding(6)
                 }
-                .padding(6)
 
                 VStack {
                     Spacer()
@@ -229,6 +197,10 @@ struct MediaPosterCard: View {
                     Text("·")
                     Label(rating, systemImage: "star.fill")
                         .labelStyle(.titleAndIcon)
+                }
+                if let resolution = item.bestResolutionLabel {
+                    Text("·")
+                    Text(item.hasHDR ? "\(resolution) HDR" : resolution)
                 }
             }
             .font(.caption)
