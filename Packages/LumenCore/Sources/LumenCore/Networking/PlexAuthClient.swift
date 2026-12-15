@@ -79,16 +79,22 @@ public struct PlexResource: Codable, Sendable, Equatable, Identifiable {
             .contains("server")
     }
 
-    /// Prefers a local, non-relay connection, then a remote direct one, then relay.
+    /// Prefers a local, non-relay connection for owned servers, and a remote direct HTTPS connection for shared servers.
     public var bestConnection: PlexConnection? {
-        (connections ?? []).min { lhs, rhs in
-            Self.score(lhs) < Self.score(rhs)
+        let isOwned = owned == true
+        return (connections ?? []).min { lhs, rhs in
+            Self.score(lhs, isOwned: isOwned) < Self.score(rhs, isOwned: isOwned)
         }
     }
 
-    private static func score(_ connection: PlexConnection) -> Int {
+    private static func score(_ connection: PlexConnection, isOwned: Bool) -> Int {
         var score = 0
-        if connection.local != true { score += 4 }
+        if isOwned {
+            if connection.local != true { score += 4 }
+        } else {
+            // Shared servers' `local == true` addresses belong to the friend's LAN and are unreachable.
+            if connection.local == true { score += 100 }
+        }
         if connection.relay == true { score += 2 }
         if connection.protocolName?.lowercased() != "https" { score += 1 }
         return score
