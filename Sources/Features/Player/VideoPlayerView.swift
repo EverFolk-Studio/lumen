@@ -12,6 +12,7 @@ struct VideoPlayerView: View {
     @State private var isShowingStats = false
     @State private var isShowingSubtitles = false
     @State private var isShowingZapping = false
+    @State private var isShowingWatchParty = false
     @State private var isShowingSources = false
     @State private var isScrubbing = false
     @State private var scrubPosition: Double = 0
@@ -78,6 +79,12 @@ struct VideoPlayerView: View {
         }
         .sheet(isPresented: $isShowingSubtitles) {
             SubtitleAppearanceSheet(controller: controller)
+        }
+        .sheet(isPresented: $isShowingWatchParty) {
+            WatchPartySheet(
+                mediaTitle: controller.request.title,
+                mediaKey: controller.request.item?.id ?? controller.request.title
+            )
         }
         .sheet(isPresented: $isShowingZapping) {
             QuickZappingDrawer(
@@ -170,6 +177,15 @@ struct VideoPlayerView: View {
 
             AirPlayRoutePicker()
                 .frame(width: 36, height: 36)
+
+            if !controller.isLive {
+                hudButton(
+                    systemName: WatchPartySession.shared.isConnected ? "person.2.fill" : "person.2"
+                ) {
+                    isShowingWatchParty = true
+                }
+                .accessibilityLabel("Watch Party")
+            }
 
             hudButton(systemName: controller.isPictureInPictureActive ? "pip.exit" : "pip.enter") {
                 controller.togglePictureInPicture()

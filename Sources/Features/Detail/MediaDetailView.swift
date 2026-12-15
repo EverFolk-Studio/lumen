@@ -28,6 +28,7 @@ struct MediaDetailView: View {
     @State private var requestingCreditIDs: Set<String> = []
     @State private var isOverviewExpanded = false
     @State private var isShowingTechDetails = false
+    @State private var isShowingWatchParty = false
 
     init(item: UnifiedMediaItem) {
         self.item = item
@@ -50,7 +51,20 @@ struct MediaDetailView: View {
                 actionRow
                 videoTechSection
 
-                if item.sources.count > 1 {
+                Button {
+                isShowingWatchParty = true
+            } label: {
+                Image(systemName: "person.2.fill")
+                    .font(.headline)
+                    .padding(.vertical, LumenTheme.Spacing.sm)
+                    .padding(.horizontal, 4)
+            }
+            .buttonStyle(.bordered)
+            .tint(LumenTheme.Colors.accent)
+            .controlSize(.large)
+            .accessibilityLabel("Watch Party")
+
+            if item.sources.count > 1 {
                     sourceSelector
                 }
 
@@ -70,7 +84,20 @@ struct MediaDetailView: View {
                     actorWorksSection(person: entry.person, entries: entry.entries)
                 }
 
-                if item.sources.count > 1 {
+                Button {
+                isShowingWatchParty = true
+            } label: {
+                Image(systemName: "person.2.fill")
+                    .font(.headline)
+                    .padding(.vertical, LumenTheme.Spacing.sm)
+                    .padding(.horizontal, 4)
+            }
+            .buttonStyle(.bordered)
+            .tint(LumenTheme.Colors.accent)
+            .controlSize(.large)
+            .accessibilityLabel("Watch Party")
+
+            if item.sources.count > 1 {
                     allSourcesSection
                 }
             }
@@ -97,6 +124,14 @@ struct MediaDetailView: View {
                 subtitleStreams: detailMetadata?.subtitleStreams ?? [],
                 source: selectedSource
             )
+        }
+        .sheet(isPresented: $isShowingWatchParty) {
+            WatchPartySheet(
+                mediaTitle: item.title,
+                mediaKey: item.id
+            ) {
+                startPlayback(selectedSource)
+            }
         }
         .fullScreenCover(item: $playbackRequest) { request in
             VideoPlayerView(request: request)
@@ -199,6 +234,19 @@ struct MediaDetailView: View {
             .tint(LumenTheme.Colors.accent)
             .foregroundStyle(LumenTheme.Colors.onAccent)
             .controlSize(.large)
+
+            Button {
+                isShowingWatchParty = true
+            } label: {
+                Image(systemName: "person.2.fill")
+                    .font(.headline)
+                    .padding(.vertical, LumenTheme.Spacing.sm)
+                    .padding(.horizontal, 4)
+            }
+            .buttonStyle(.bordered)
+            .tint(LumenTheme.Colors.accent)
+            .controlSize(.large)
+            .accessibilityLabel("Watch Party")
 
             if item.sources.count > 1 {
                 Button {

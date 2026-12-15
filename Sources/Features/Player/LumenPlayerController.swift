@@ -67,6 +67,7 @@ final class LumenPlayerController {
     @ObservationIgnored private var autoPlayOnReady = false
     @ObservationIgnored private var hasConfiguredPlayerTypes = false
     @ObservationIgnored private var lastReportedSecond: Int = -1
+    @ObservationIgnored private var isApplyingRemoteSync = false
 
     // MARK: - Init
 
@@ -78,6 +79,9 @@ final class LumenPlayerController {
         self.request = request
         self.syncClient = syncClient ?? request.source.flatMap { PlaybackSyncClient(source: $0) }
         self.duration = request.source?.durationSeconds ?? request.item?.durationSeconds ?? 0
+        WatchPartySession.shared.onRemoteSync = { [weak self] event in
+            self?.applyRemoteWatchPartySync(event)
+        }
         if startImmediately {
             start()
         }
@@ -126,10 +130,16 @@ final class LumenPlayerController {
             layer.pause()
             isPlaying = false
             syncProgress(.paused)
+            if !isApplyingRemoteSync {
+                WatchPartySession.shared.sendSync(action: .pause, positionSeconds: currentTime)
+            }
         } else {
             layer.play()
             isPlaying = true
             syncProgress(.playing)
+            if !isApplyingRemoteSync {
+                WatchPartySession.shared.sendSync(action: .play, positionSeconds: currentTime)
+            }
         }
     }
 
@@ -139,6 +149,9 @@ final class LumenPlayerController {
         layer.play()
         isPlaying = true
         syncProgress(.playing)
+        if !isApplyingRemoteSync {
+            WatchPartySession.shared.sendSync(action: .play, positionSeconds: currentTime)
+        }
     }
 
     func pause() {
@@ -146,6 +159,9 @@ final class LumenPlayerController {
         layer.pause()
         isPlaying = false
         syncProgress(.paused)
+        if !isApplyingRemoteSync {
+            WatchPartySession.shared.sendSync(action: .pause, positionSeconds: currentTime)
+        }
     }
 
     func seek(to time: TimeInterval) {
@@ -155,6 +171,28 @@ final class LumenPlayerController {
         currentTime = target
         layer.seek(time: target, autoPlay: true) { _ in }
         syncProgress(.playing)
+        if !isApplyingRemoteSync {
+            WatchPartySession.shared.sendSync(action: .seek, positionSeconds: target)
+        }
+    }
+
+    private func applyRemoteWatchPartySync(_ event: WatchPartySyncEvent) {
+        guard let layer = playerLayer else { return }
+        isApplyingRemoteSync = true
+        defer { isApplyingRemoteSync = false }
+
+        if abs(currentTime - event.positionSeconds) > 1.5 {
+            currentTime = event.positionSeconds
+            layer.seek(time: event.positionSeconds, autoPlay: event.isPlaying) { _ in }
+        }
+        if event.isPlaying, !isPlaying {
+            configureAudioSession()
+            layer.play()
+            isPlaying = true
+        } else if !event.isPlaying, isPlaying {
+            layer.pause()
+            isPlaying = false
+        }
     }
 
     func skip(by interval: TimeInterval) {
