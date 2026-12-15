@@ -114,6 +114,15 @@ final class LiveTVViewModel {
         let generation = UUID()
         loadGeneration = generation
 
+        if channels.isEmpty, let cached = DiskXtreamCache.load() {
+            let activeIDs = Set(xtreamServers.map(\.id))
+            let filteredChannels = cached.channels.filter { activeIDs.contains($0.serverID) }
+            if !filteredChannels.isEmpty {
+                channels = filteredChannels
+                categoriesByServer = cached.categoriesByServer.filter { activeIDs.contains($0.key) }
+            }
+        }
+
         var passwords: [UUID: String] = [:]
         var missingIssues: [Issue] = []
         for server in xtreamServers {
@@ -188,6 +197,14 @@ final class LiveTVViewModel {
         isLoading = false
         hasLoaded = true
         lastUpdated = .now
+        if !newChannels.isEmpty {
+            DiskXtreamCache.save(
+                CachedXtreamSnapshot(
+                    channels: newChannels,
+                    categoriesByServer: newCategories
+                )
+            )
+        }
     }
 
     private func reset() {

@@ -356,6 +356,8 @@ final class LumenPlayerController {
         detachHostView()
         playerLayer = nil
 
+        let isTS = isLive && url.pathExtension.lowercased() == "ts"
+        KSOptions.firstPlayerType = isTS ? KSMEPlayer.self : KSAVPlayer.self
         let options = makeOptions(isLive: isLive, resumeAt: resumeAt)
         let layer = KSPlayerLayer(url: url, options: options, delegate: self)
         playerLayer = layer
@@ -374,8 +376,8 @@ final class LumenPlayerController {
         options.hardwareDecode = true
         options.startPlayTime = resumeAt
         options.startPlayRate = Float(rate)
-        options.preferredForwardBufferDuration = isLive ? 3 : 20
-        options.maxBufferDuration = isLive ? 6 : 60
+        options.preferredForwardBufferDuration = isLive ? 1.0 : 20
+        options.maxBufferDuration = isLive ? 4.0 : 60
         options.isAccurateSeek = !isLive
         options.registerRemoteControll = true
         options.canStartPictureInPictureAutomaticallyFromInline = true
