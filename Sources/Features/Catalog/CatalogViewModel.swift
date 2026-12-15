@@ -144,8 +144,16 @@ final class CatalogViewModel {
 
         guard libraryGeneration == generation else { return }
 
-        libraryItems = result.videos
-        allAudiobooks = result.audiobooks
+        if !result.videos.isEmpty {
+            if pending.count < servers.count && !libraryItems.isEmpty {
+                libraryItems = CatalogUnifier().unify(libraryItems + result.videos)
+            } else {
+                libraryItems = result.videos
+            }
+        }
+        if !result.audiobooks.isEmpty || pending.count == servers.count {
+            allAudiobooks = result.audiobooks
+        }
         mergeLibraries(result.libraries)
         enrichHomeWithLibrarySources()
 

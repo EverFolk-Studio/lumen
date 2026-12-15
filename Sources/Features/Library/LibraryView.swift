@@ -385,7 +385,7 @@ struct LibraryView: View {
             switch filter {
             case .all: break
             case .movies: if item.kind != .movie { return false }
-            case .series: if item.kind != .series && item.kind != .episode { return false }
+            case .series: if item.kind != .series { return false }
             case .audiobooks: return false
             }
             if let serverFilter, !item.sources.contains(where: { $0.serverID == serverFilter }) {

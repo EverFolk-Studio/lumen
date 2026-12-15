@@ -247,17 +247,31 @@ public struct PlexMediaClient: Sendable {
     }
 
     public func fetchLibraryItems(sectionKey: String) async throws -> [UnifiedMediaItem] {
-        let data = try await get(
-            "library/sections/\(sectionKey)/all",
-            queryItems: [URLQueryItem(name: "X-Plex-Container-Size", value: "500")]
-        )
-        return Self.mediaItems(
-            from: try Self.decodeMediaItems(from: data),
-            serverID: serverID,
-            serverName: serverName,
-            baseURL: baseURL,
-            token: token
-        )
+        let pageSize = 500
+        var start = 0
+        var all: [UnifiedMediaItem] = []
+
+        while start < 10_000 {
+            let data = try await get(
+                "library/sections/\(sectionKey)/all",
+                queryItems: [
+                    URLQueryItem(name: "X-Plex-Container-Start", value: String(start)),
+                    URLQueryItem(name: "X-Plex-Container-Size", value: String(pageSize))
+                ]
+            )
+            let rawItems = try Self.decodeMediaItems(from: data)
+            let mapped = Self.mediaItems(
+                from: rawItems,
+                serverID: serverID,
+                serverName: serverName,
+                baseURL: baseURL,
+                token: token
+            )
+            all.append(contentsOf: mapped)
+            if rawItems.count < pageSize { break }
+            start += pageSize
+        }
+        return all
     }
 
     public func fetchItemDetail(ratingKey: String) async throws -> MediaDetailMetadata {

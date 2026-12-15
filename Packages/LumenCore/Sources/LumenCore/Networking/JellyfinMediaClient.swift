@@ -355,27 +355,39 @@ public struct JellyfinMediaClient: Sendable {
     }
 
     public func fetchLibraryItems(userID: String, libraryID: String) async throws -> [UnifiedMediaItem] {
-        let data = try await get(
-            "Users/\(userID)/Items",
-            queryItems: [
-                URLQueryItem(name: "parentId", value: libraryID),
-                URLQueryItem(name: "recursive", value: "true"),
-                URLQueryItem(name: "includeItemTypes", value: "Movie,Series"),
-                URLQueryItem(name: "limit", value: "500"),
-                URLQueryItem(name: "sortBy", value: "DateCreated"),
-                URLQueryItem(name: "sortOrder", value: "Descending"),
-                URLQueryItem(name: "fields", value: Self.libraryItemFields),
-                URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
-            ],
-            timeout: 90
-        )
-        return Self.mediaItems(
-            from: try Self.decodeItems(from: data),
-            serverID: serverID,
-            serverName: serverName,
-            baseURL: baseURL,
-            token: token
-        )
+        let pageSize = 500
+        var startIndex = 0
+        var all: [UnifiedMediaItem] = []
+
+        while startIndex < 10_000 {
+            let data = try await get(
+                "Users/\(userID)/Items",
+                queryItems: [
+                    URLQueryItem(name: "parentId", value: libraryID),
+                    URLQueryItem(name: "recursive", value: "true"),
+                    URLQueryItem(name: "includeItemTypes", value: "Movie,Series"),
+                    URLQueryItem(name: "startIndex", value: String(startIndex)),
+                    URLQueryItem(name: "limit", value: String(pageSize)),
+                    URLQueryItem(name: "sortBy", value: "DateCreated"),
+                    URLQueryItem(name: "sortOrder", value: "Descending"),
+                    URLQueryItem(name: "fields", value: Self.libraryItemFields),
+                    URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
+                ],
+                timeout: 90
+            )
+            let rawItems = try Self.decodeItems(from: data)
+            let mapped = Self.mediaItems(
+                from: rawItems,
+                serverID: serverID,
+                serverName: serverName,
+                baseURL: baseURL,
+                token: token
+            )
+            all.append(contentsOf: mapped)
+            if rawItems.count < pageSize { break }
+            startIndex += pageSize
+        }
+        return all
     }
 
     private static let itemFields = "Overview,Genres,Studios,ProviderIds,MediaSources,Taglines,DateCreated"
