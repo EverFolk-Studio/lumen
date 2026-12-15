@@ -180,7 +180,7 @@ public struct MediaCatalogRepository: Sendable {
             return JellyfinMediaProvider(credentials: credentials)
         case .audiobookshelf:
             return AudiobookshelfMediaProvider(credentials: credentials)
-        case .xtream:
+        case .xtream, .seerr:
             return EmptyMediaProvider(server: server)
         }
     }

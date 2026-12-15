@@ -117,6 +117,7 @@ final class CatalogViewModel {
         recentlyAdded = result.recentlyAdded
         audiobooksInProgress = result.audiobooksInProgress
         mergeLibraries(result.libraries)
+        enrichHomeWithLibrarySources()
 
         isLoading = false
         hasLoaded = true
@@ -146,6 +147,7 @@ final class CatalogViewModel {
         libraryItems = result.videos
         allAudiobooks = result.audiobooks
         mergeLibraries(result.libraries)
+        enrichHomeWithLibrarySources()
 
         for issue in result.issues where !issues.contains(issue) {
             issues.append(issue)
@@ -171,6 +173,39 @@ final class CatalogViewModel {
         if hasHomeContent || !libraryItems.isEmpty || !allAudiobooks.isEmpty {
             hasLoaded = true
         }
+        enrichHomeWithLibrarySources()
+    }
+
+    private func enrichHomeWithLibrarySources() {
+        guard !libraryItems.isEmpty else { return }
+        let unifier = CatalogUnifier()
+        let libraryByID = Dictionary(libraryItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let libraryByTMDB: [String: UnifiedMediaItem] = Dictionary(
+            libraryItems.compactMap { item in
+                guard let tmdb = item.externalIDs.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !tmdb.isEmpty else { return nil }
+                return ("\(item.kind.rawValue)|\(tmdb.lowercased())", item)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        func mergeWithLibrary(_ items: [UnifiedMediaItem]) -> [UnifiedMediaItem] {
+            items.map { item in
+                var candidates: [UnifiedMediaItem] = [item]
+                if let match = libraryByID[item.id] {
+                    candidates.append(match)
+                } else if let tmdb = item.externalIDs.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !tmdb.isEmpty,
+                          let match = libraryByTMDB["\(item.kind.rawValue)|\(tmdb.lowercased())"] {
+                    candidates.append(match)
+                }
+                guard candidates.count > 1 else { return item }
+                return unifier.unify(candidates).first ?? item
+            }
+        }
+
+        continueWatching = mergeWithLibrary(continueWatching)
+        recentlyAdded = mergeWithLibrary(recentlyAdded)
     }
 
     private func persistToDiskCache() {

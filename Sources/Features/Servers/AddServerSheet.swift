@@ -61,6 +61,8 @@ struct AddServerSheet: View {
                         audiobookshelfSections
                     case .xtream:
                         xtreamSections
+                    case .seerr:
+                        seerrSections
                     }
                 }
                 .disabled(!acceptedTerms)
@@ -337,6 +339,28 @@ struct AddServerSheet: View {
     // MARK: - Xtream Codes
 
     @ViewBuilder
+    private var seerrSections: some View {
+        Section {
+            TextField("Nombre (opcional, ej. Peticiones)", text: $customName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+
+            TextField("URL (ej. https://peticiones.ejemplo.com)", text: $baseURL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            SecureField("API Key de Seerr", text: $password)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        } header: {
+            Text("Seerr / Jellyseerr")
+        } footer: {
+            Text("La API Key se guarda solo en el Keychain de este dispositivo. Permite ver la filmografía completa de cada actor y solicitar títulos que falten.")
+        }
+    }
+
+    @ViewBuilder
     private var xtreamSections: some View {
         Section {
             TextField("Nombre de la lista (opcional, ej. Deportes)", text: $customName)
@@ -417,6 +441,8 @@ struct AddServerSheet: View {
                 : true
         case .audiobookshelf, .xtream:
             return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+        case .seerr:
+            return !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
@@ -438,6 +464,12 @@ struct AddServerSheet: View {
                     baseURL: baseURL,
                     username: username,
                     password: password,
+                    customName: customName
+                )
+            case .seerr:
+                await viewModel.signInSeerr(
+                    baseURL: baseURL,
+                    apiKey: password,
                     customName: customName
                 )
             }

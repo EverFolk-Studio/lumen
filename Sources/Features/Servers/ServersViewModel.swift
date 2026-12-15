@@ -350,6 +350,47 @@ final class ServersViewModel {
         }
     }
 
+    // MARK: - Seerr (Overseerr / Jellyseerr)
+
+    func signInSeerr(baseURL: String, apiKey: String, customName: String = "") async {
+        guard !isWorking else { return }
+        clearError()
+
+        guard let url = ServerURL.normalized(baseURL) else {
+            presentMessage("Introduce una URL válida de Seerr.")
+            return
+        }
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else {
+            presentMessage("Introduce la API Key de Seerr.")
+            return
+        }
+
+        isWorking = true
+        defer { isWorking = false }
+
+        do {
+            let client = SeerrClient(baseURL: url, apiKey: trimmedKey)
+            _ = try await client.testConnection()
+            let trimmedName = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = trimmedName.isEmpty
+                ? "Seerr · \(ServerURL.displayName(for: url))"
+                : trimmedName
+            try upsertConnection(
+                kind: .seerr,
+                name: displayName,
+                baseURLString: url.absoluteString,
+                username: nil,
+                serverIdentifier: ServerURL.displayName(for: url),
+                token: trimmedKey
+            )
+            successCount += 1
+            loadServers()
+        } catch {
+            presentError(error)
+        }
+    }
+
     // MARK: - Xtream Codes
 
     func testXtream(baseURL: String, username: String, password: String) async {

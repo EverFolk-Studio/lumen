@@ -1,13 +1,31 @@
 import LumenCore
+import SwiftData
 import SwiftUI
+
+private enum ActorRelatedEntry: Identifiable, Hashable {
+    case local(UnifiedMediaItem)
+    case seerr(SeerrCreditItem)
+
+    var id: String {
+        switch self {
+        case .local(let item): return "local-\(item.id)"
+        case .seerr(let credit): return "seerr-\(credit.id)"
+        }
+    }
+}
 
 struct MediaDetailView: View {
     let item: UnifiedMediaItem
+
+    @Query(sort: \ServerConnection.createdAt) private var serverRecords: [ServerConnection]
 
     @State private var selectedSourceID: String?
     @State private var isShowingSourcePicker = false
     @State private var playbackRequest: PlaybackRequest?
     @State private var detailMetadata: MediaDetailMetadata?
+    @State private var moreWithActors: [(person: MediaPerson, entries: [ActorRelatedEntry])] = []
+    @State private var requestedCreditIDs: Set<String> = []
+    @State private var requestingCreditIDs: Set<String> = []
     @State private var isOverviewExpanded = false
     @State private var isShowingTechDetails = false
 
@@ -48,6 +66,10 @@ struct MediaDetailView: View {
                     castSection(people)
                 }
 
+                ForEach(moreWithActors, id: \.person.id) { entry in
+                    actorWorksSection(person: entry.person, entries: entry.entries)
+                }
+
                 if item.sources.count > 1 {
                     allSourcesSection
                 }
@@ -67,6 +89,14 @@ struct MediaDetailView: View {
                 selectedSourceID = source.id
                 startPlayback(source)
             }
+        }
+        .sheet(isPresented: $isShowingTechDetails) {
+            TechnicalDetailsSheet(
+                videoBadges: videoTechBadges,
+                audioStreams: detailMetadata?.audioStreams ?? [],
+                subtitleStreams: detailMetadata?.subtitleStreams ?? [],
+                source: selectedSource
+            )
         }
         .fullScreenCover(item: $playbackRequest) { request in
             VideoPlayerView(request: request)
@@ -272,41 +302,13 @@ struct MediaDetailView: View {
 
                 if hasExtra {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isShowingTechDetails.toggle()
-                        }
+                        isShowingTechDetails = true
                     } label: {
-                        Text(isShowingTechDetails ? "Menos detalles" : "Más detalles")
+                        Text("Más detalles")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(LumenTheme.Colors.accent)
                     }
                     .buttonStyle(.plain)
-
-                    if isShowingTechDetails {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let source = selectedSource {
-                                Label("Servidor: \(source.serverName) (\(source.serverKind.displayName))", systemImage: source.serverKind.symbolName)
-                                    .font(.caption)
-                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
-                            }
-                            if let audio = detailMetadata?.audioTracks, !audio.isEmpty {
-                                Label("Audio: \(audio.joined(separator: " · "))", systemImage: "speaker.wave.2")
-                                    .font(.caption)
-                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
-                            }
-                            if let subs = detailMetadata?.subtitleTracks, !subs.isEmpty {
-                                Label("Subtítulos: \(subs.joined(separator: " · "))", systemImage: "captions.bubble")
-                                    .font(.caption)
-                                    .foregroundStyle(LumenTheme.Colors.secondaryText)
-                            }
-                        }
-                        .padding(LumenTheme.Spacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            LumenTheme.Colors.surface,
-                            in: RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
-                        )
-                    }
                 }
             }
             .padding(.horizontal, LumenTheme.Spacing.lg)
@@ -329,6 +331,12 @@ struct MediaDetailView: View {
                     serverName: source.serverName
                 )
                 detailMetadata = try await client.fetchItemDetail(ratingKey: source.itemID)
+                await loadMoreWithActors(
+                    people: detailMetadata?.people ?? [],
+                    fetch: { person in
+                        try await client.fetchItemsByPerson(personID: person.id, excludingRatingKey: source.itemID)
+                    }
+                )
             case .jellyfin:
                 let client = JellyfinMediaClient(
                     baseURL: baseURL,
@@ -343,11 +351,210 @@ struct MediaDetailView: View {
                     userID: userID,
                     itemID: source.itemID
                 )
-            case .audiobookshelf, .xtream:
+                await loadMoreWithActors(
+                    people: detailMetadata?.people ?? [],
+                    fetch: { person in
+                        try await client.fetchItemsByPerson(
+                            userID: userID,
+                            personID: person.id,
+                            excludingItemID: source.itemID
+                        )
+                    }
+                )
+            case .audiobookshelf, .xtream, .seerr:
                 break
             }
         } catch {
             // Keep basic metadata from UnifiedMediaItem on transient errors
+        }
+    }
+
+    private var seerrClient: SeerrClient? {
+        guard let record = serverRecords.first(where: { $0.kind == .seerr && $0.isActive }),
+              let url = URL(string: record.baseURLString),
+              let apiKey = try? KeychainService.shared.token(for: record.id.uuidString),
+              !apiKey.isEmpty else {
+            return nil
+        }
+        return SeerrClient(baseURL: url, apiKey: apiKey)
+    }
+
+    private func loadMoreWithActors(
+        people: [MediaPerson],
+        fetch: @escaping @Sendable (MediaPerson) async throws -> [UnifiedMediaItem]
+    ) async {
+        let topActors = Array(people.prefix(3))
+        guard !topActors.isEmpty else {
+            moreWithActors = []
+            return
+        }
+
+        let activeSeerr = seerrClient
+        let cachedLibrary = DiskCatalogCache.load()?.libraryItems ?? []
+        let currentTitleNorm = item.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let currentTMDB = item.externalIDs.tmdbID
+
+        let fetched = await withTaskGroup(of: (Int, MediaPerson, [ActorRelatedEntry]).self) { group in
+            for (index, person) in topActors.enumerated() {
+                group.addTask {
+                    let localItems = (try? await fetch(person)) ?? []
+                    var localByTMDB: [String: UnifiedMediaItem] = [:]
+                    var localByTitleYear: [String: UnifiedMediaItem] = [:]
+                    for local in localItems + cachedLibrary {
+                        if let tmdb = local.externalIDs.tmdbID {
+                            localByTMDB[tmdb] = local
+                        }
+                        let norm = local.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if let y = local.year {
+                            localByTitleYear["\(norm)|\(y)"] = local
+                        }
+                    }
+
+                    var entries: [ActorRelatedEntry] = localItems.map { .local($0) }
+                    var seenLocalIDs = Set(localItems.map(\.id))
+
+                    if let activeSeerr,
+                       let tmdbPersonID = try? await activeSeerr.searchPersonID(name: person.name),
+                       let credits = try? await activeSeerr.fetchPersonCredits(tmdbPersonID: tmdbPersonID) {
+                        for credit in credits.prefix(15) {
+                            let creditTitleNorm = credit.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            if let currentTMDB, String(credit.tmdbID) == currentTMDB { continue }
+                            if creditTitleNorm == currentTitleNorm, credit.year == item.year { continue }
+
+                            if let match = localByTMDB[String(credit.tmdbID)]
+                                ?? credit.year.flatMap({ localByTitleYear["\(creditTitleNorm)|\($0)"] }) {
+                                if seenLocalIDs.insert(match.id).inserted {
+                                    entries.append(.local(match))
+                                }
+                            } else {
+                                entries.append(.seerr(credit))
+                            }
+                        }
+                    }
+
+                    return (index, person, entries)
+                }
+            }
+            var collected: [(Int, MediaPerson, [ActorRelatedEntry])] = []
+            for await entry in group {
+                collected.append(entry)
+            }
+            return collected.sorted { $0.0 < $1.0 }
+        }
+        moreWithActors = fetched.compactMap { _, person, entries in
+            entries.isEmpty ? nil : (person: person, entries: entries)
+        }
+    }
+
+    private func actorWorksSection(person: MediaPerson, entries: [ActorRelatedEntry]) -> some View {
+        VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
+            Text("Más con \(person.name)")
+                .font(LumenTheme.Typography.sectionTitle)
+                .foregroundStyle(LumenTheme.Colors.primaryText)
+                .padding(.horizontal, LumenTheme.Spacing.lg)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: LumenTheme.Spacing.sm) {
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .local(let related):
+                            NavigationLink(value: related) {
+                                MediaPosterCard(item: related)
+                                    .frame(width: 122)
+                            }
+                            .buttonStyle(.plain)
+                        case .seerr(let credit):
+                            seerrCreditCard(credit)
+                        }
+                    }
+                }
+                .padding(.horizontal, LumenTheme.Spacing.lg)
+            }
+        }
+    }
+
+    private func seerrCreditCard(_ credit: SeerrCreditItem) -> some View {
+        let isRequested = credit.isRequested || requestedCreditIDs.contains(credit.id)
+        let isRequesting = requestingCreditIDs.contains(credit.id)
+
+        return VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
+            ZStack(alignment: .bottom) {
+                Color.clear
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .overlay {
+                        RemoteArtwork(
+                            url: credit.posterURL,
+                            symbol: credit.mediaType == "tv" ? "tv" : "film"
+                        )
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: LumenTheme.Radius.medium, style: .continuous)
+                            .stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                    }
+
+                Button {
+                    Task { await requestCredit(credit) }
+                } label: {
+                    Group {
+                        if isRequesting {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(.white)
+                        } else if credit.isAvailable {
+                            Label("Disponible", systemImage: "checkmark")
+                        } else if isRequested {
+                            Label("Solicitado", systemImage: "checkmark")
+                        } else {
+                            Label("Solicitar", systemImage: "plus")
+                        }
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(isRequested || credit.isAvailable ? .white : LumenTheme.Colors.onAccent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        isRequested || credit.isAvailable
+                            ? Color.black.opacity(0.75)
+                            : LumenTheme.Colors.accent,
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isRequested || isRequesting || credit.isAvailable)
+                .padding(6)
+            }
+
+            Text(credit.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(LumenTheme.Colors.primaryText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+
+            if let year = credit.year {
+                Text(String(year))
+                    .font(.caption)
+                    .foregroundStyle(LumenTheme.Colors.secondaryText)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: 122)
+    }
+
+    private func requestCredit(_ credit: SeerrCreditItem) async {
+        guard let client = seerrClient,
+              !requestedCreditIDs.contains(credit.id),
+              !requestingCreditIDs.contains(credit.id) else {
+            return
+        }
+        requestingCreditIDs.insert(credit.id)
+        defer { requestingCreditIDs.remove(credit.id) }
+        do {
+            try await client.requestMedia(tmdbID: credit.tmdbID, mediaType: credit.mediaType)
+            requestedCreditIDs.insert(credit.id)
+        } catch {
+            // Keep state unrequested on network error so user can retry
         }
     }
 
@@ -668,5 +875,113 @@ private struct SourceRow: View {
             source.isHDR ? "HDR" : nil
         ].compactMap { $0 }
         return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Technical Details Sheet
+
+private struct TechnicalDetailsSheet: View {
+    let videoBadges: [(symbol: String, text: String)]
+    let audioStreams: [MediaStreamInfo]
+    let subtitleStreams: [MediaStreamInfo]
+    let source: MediaSourceCopy?
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: LumenTheme.Spacing.lg) {
+                    if !videoBadges.isEmpty {
+                        VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
+                            Text("Vídeo")
+                                .font(LumenTheme.Typography.sectionTitle)
+                                .foregroundStyle(LumenTheme.Colors.primaryText)
+
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 108, maximum: 180), spacing: 8)],
+                                alignment: .leading,
+                                spacing: 8
+                            ) {
+                                ForEach(Array(videoBadges.enumerated()), id: \.offset) { _, badge in
+                                    MediaPill(text: badge.text, symbol: badge.symbol)
+                                }
+                            }
+                        }
+                    }
+
+                    if !audioStreams.isEmpty {
+                        VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
+                            Text("Audio")
+                                .font(LumenTheme.Typography.sectionTitle)
+                                .foregroundStyle(LumenTheme.Colors.primaryText)
+
+                            ForEach(audioStreams) { stream in
+                                streamBlock(stream: stream, isAudio: true)
+                            }
+                        }
+                    }
+
+                    if !subtitleStreams.isEmpty {
+                        VStack(alignment: .leading, spacing: LumenTheme.Spacing.sm) {
+                            Text("Subtítulo")
+                                .font(LumenTheme.Typography.sectionTitle)
+                                .foregroundStyle(LumenTheme.Colors.primaryText)
+
+                            ForEach(subtitleStreams) { stream in
+                                streamBlock(stream: stream, isAudio: false)
+                            }
+                        }
+                    }
+
+                    if let source {
+                        VStack(alignment: .leading, spacing: LumenTheme.Spacing.xs) {
+                            Text("Servidor")
+                                .font(LumenTheme.Typography.sectionTitle)
+                                .foregroundStyle(LumenTheme.Colors.primaryText)
+                            MediaPill(
+                                text: "\(source.serverName) (\(source.serverKind.displayName))",
+                                symbol: source.serverKind.symbolName
+                            )
+                        }
+                    }
+                }
+                .padding(LumenTheme.Spacing.lg)
+            }
+            .background(LumenTheme.Colors.background)
+            .navigationTitle("Detalles del archivo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .tint(LumenTheme.Colors.accent)
+    }
+
+    private func streamBlock(stream: MediaStreamInfo, isAudio: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(stream.title)
+                .font(.subheadline)
+                .foregroundStyle(LumenTheme.Colors.secondaryText)
+
+            HStack(spacing: 6) {
+                if let lang = stream.language, !lang.isEmpty {
+                    MediaPill(text: lang, symbol: "character.bubble")
+                }
+                if let codec = stream.codec, !codec.isEmpty {
+                    MediaPill(text: codec, symbol: isAudio ? "music.note" : "square.stack.3d.up")
+                }
+                if isAudio, let channels = stream.channelsLabel, !channels.isEmpty {
+                    MediaPill(text: channels, symbol: "mic")
+                }
+                if isAudio, let kbps = stream.bitrateKbps, kbps > 0 {
+                    MediaPill(text: "\(kbps) Kbps", symbol: "speedometer")
+                }
+            }
+        }
     }
 }

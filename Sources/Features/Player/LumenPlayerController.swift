@@ -575,7 +575,7 @@ final class LumenPlayerController {
                         isPaused: state == .paused
                     )
                 }
-            case .audiobookshelf, .xtream:
+            case .audiobookshelf, .xtream, .seerr:
                 break
             }
         }

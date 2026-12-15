@@ -76,18 +76,51 @@ public struct PlexMedia: Codable, Hashable, Sendable {
     public let videoDynamicRange: String?
     public let videoProfile: String?
     public let duration: Int?
+    public let width: Int?
+    public let height: Int?
+    public let bitrate: Int?
+    public let videoFrameRate: String?
     public let parts: [PlexPart]?
 
     public enum CodingKeys: String, CodingKey {
         case videoResolution, videoCodec, audioCodec, audioChannels
         case videoDynamicRange, videoProfile, duration
+        case width, height, bitrate, videoFrameRate
         case parts = "Part"
+    }
+}
+
+public struct PlexStream: Codable, Hashable, Sendable {
+    public let id: Int?
+    public let streamType: Int?
+    public let codec: String?
+    public let language: String?
+    public let languageCode: String?
+    public let displayTitle: String?
+    public let extendedDisplayTitle: String?
+    public let channels: Int?
+    public let audioChannelLayout: String?
+    public let bitrate: Int?
+    public let frameRate: Double?
+    public let isDefault: Bool?
+
+    public enum CodingKeys: String, CodingKey {
+        case id, streamType, codec, language, languageCode
+        case displayTitle, extendedDisplayTitle, channels, audioChannelLayout
+        case bitrate, frameRate
+        case isDefault = "default"
     }
 }
 
 public struct PlexPart: Codable, Hashable, Sendable {
     public let key: String?
     public let size: Int?
+    public let streams: [PlexStream]?
+
+    public enum CodingKeys: String, CodingKey {
+        case key, size
+        case streams = "Stream"
+    }
 }
 
 public struct PlexTag: Codable, Hashable, Sendable {
@@ -249,30 +282,72 @@ public struct PlexMediaClient: Sendable {
         // Build technical details from Media[0].Part[0]
         let media = entry.media?.first
         let part = media?.parts?.first
+        let streams = part?.streams ?? []
+        let videoStream = streams.first { $0.streamType == 1 }
 
-        // Dimensions label (simplified)
-        let dimensionsLabel: String? = nil
+        let fileSizeBytes = part?.size.map(Int64.init)
+        let dimensionsLabel: String?
+        if let w = media?.width, let h = media?.height, w > 0, h > 0 {
+            dimensionsLabel = "\(w)x\(h)"
+        } else {
+            dimensionsLabel = media?.videoResolution
+        }
 
-        // Bitrate from part size/duration estimation
         let bitrateMbps: Double?
-        if let size = part?.size, let duration = entry.duration {
+        if let mediaBitrate = media?.bitrate, mediaBitrate > 0 {
+            bitrateMbps = Double(mediaBitrate) / 1000.0
+        } else if let size = part?.size, let duration = entry.duration, duration > 0 {
             let durationSeconds = TimeInterval(duration) / 1000
-            bitrateMbps = Double(size) / durationSeconds / 1_000_000
+            bitrateMbps = (Double(size) * 8) / durationSeconds / 1_000_000
         } else {
             bitrateMbps = nil
         }
 
-        // Frame rate and codec are available through the detailed endpoint;
-        // for now use item-level metadata values
-        let frameRate: Double? = nil
-        let videoCodec: String? = nil
+        let frameRate: Double? = videoStream?.frameRate ?? media?.videoFrameRate.flatMap { raw in
+            let cleaned = raw.trimmingCharacters(in: CharacterSet.decimalDigits.inverted)
+            return Double(cleaned)
+        }
+        let videoCodec = videoStream?.codec ?? media?.videoCodec
+        let dynamicRangeLabel = media?.videoDynamicRange ?? "SDR"
 
-        // Dynamic range label
-        let dynamicRangeLabel: String? = nil
+        var audioTracks: [String] = []
+        var audioStreams: [MediaStreamInfo] = []
+        for (index, stream) in streams.enumerated() where stream.streamType == 2 {
+            if let codec = stream.codec {
+                audioTracks.append(codec)
+            }
+            let title = stream.extendedDisplayTitle ?? stream.displayTitle ?? stream.language ?? stream.codec ?? "Audio \(audioStreams.count + 1)"
+            let channelsLabel = stream.audioChannelLayout ?? stream.channels.map { ch in
+                ch == 6 ? "5.1" : (ch == 8 ? "7.1" : (ch == 2 ? "Stereo" : "\(ch) ch"))
+            }
+            audioStreams.append(
+                MediaStreamInfo(
+                    id: "plex-audio-\(stream.id ?? index)",
+                    title: title,
+                    language: stream.languageCode ?? stream.language,
+                    codec: stream.codec,
+                    channelsLabel: channelsLabel,
+                    bitrateKbps: stream.bitrate,
+                    isDefault: stream.isDefault ?? false
+                )
+            )
+        }
 
-        // Audio and subtitle tracks - available through detailed endpoint
-        let audioTracks: [String] = []
-        let subtitleTracks: [String] = []
+        var subtitleTracks: [String] = []
+        var subtitleStreams: [MediaStreamInfo] = []
+        for (index, stream) in streams.enumerated() where stream.streamType == 3 {
+            let title = stream.extendedDisplayTitle ?? stream.displayTitle ?? stream.language ?? stream.codec ?? "Subtítulo \(subtitleStreams.count + 1)"
+            subtitleTracks.append(title)
+            subtitleStreams.append(
+                MediaStreamInfo(
+                    id: "plex-sub-\(stream.id ?? index)",
+                    title: title,
+                    language: stream.languageCode ?? stream.language,
+                    codec: stream.codec,
+                    isDefault: stream.isDefault ?? false
+                )
+            )
+        }
 
         let people: [MediaPerson] = (entry.roles ?? []).compactMap { role in
             guard let name = role.tag?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -301,7 +376,7 @@ public struct PlexMediaClient: Sendable {
             officialRating: contentRating,
             criticRating: rating,
             communityRating: audienceRating,
-            fileSizeBytes: nil,
+            fileSizeBytes: fileSizeBytes,
             dimensionsLabel: dimensionsLabel,
             bitrateMbps: bitrateMbps,
             frameRate: frameRate,
@@ -309,9 +384,33 @@ public struct PlexMediaClient: Sendable {
             videoCodec: videoCodec,
             audioTracks: audioTracks,
             subtitleTracks: subtitleTracks,
+            audioStreams: audioStreams,
+            subtitleStreams: subtitleStreams,
             people: people,
             overview: summary
         )
+    }
+
+    public func fetchItemsByPerson(
+        personID: String,
+        excludingRatingKey: String
+    ) async throws -> [UnifiedMediaItem] {
+        let data = try await get(
+            "library/all",
+            queryItems: [
+                URLQueryItem(name: "actor", value: personID),
+                URLQueryItem(name: "X-Plex-Container-Start", value: "0"),
+                URLQueryItem(name: "X-Plex-Container-Size", value: "12")
+            ]
+        )
+        let items = Self.mediaItems(
+            from: try Self.decodeMediaItems(from: data),
+            serverID: serverID,
+            serverName: serverName,
+            baseURL: baseURL,
+            token: token
+        )
+        return items.filter { $0.sources.first?.itemID != excludingRatingKey }
     }
 
     // MARK: Requests

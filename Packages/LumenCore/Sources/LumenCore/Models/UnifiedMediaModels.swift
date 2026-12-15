@@ -473,6 +473,35 @@ public struct MediaPerson: Identifiable, Hashable, Sendable, Codable {
     }
 }
 
+/// One audio or subtitle stream for technical detail display.
+public struct MediaStreamInfo: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let title: String
+    public let language: String?
+    public let codec: String?
+    public let channelsLabel: String?
+    public let bitrateKbps: Int?
+    public let isDefault: Bool
+
+    public init(
+        id: String,
+        title: String,
+        language: String? = nil,
+        codec: String? = nil,
+        channelsLabel: String? = nil,
+        bitrateKbps: Int? = nil,
+        isDefault: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.language = language
+        self.codec = codec
+        self.channelsLabel = channelsLabel
+        self.bitrateKbps = bitrateKbps
+        self.isDefault = isDefault
+    }
+}
+
 /// Detailed metadata for a media item detail view.
 public struct MediaDetailMetadata: Codable, Equatable, Sendable {
     public var officialRating: String?
@@ -486,6 +515,8 @@ public struct MediaDetailMetadata: Codable, Equatable, Sendable {
     public var videoCodec: String?
     public var audioTracks: [String]
     public var subtitleTracks: [String]
+    public var audioStreams: [MediaStreamInfo]
+    public var subtitleStreams: [MediaStreamInfo]
     public var people: [MediaPerson]
     public var overview: String?
 
@@ -501,6 +532,8 @@ public struct MediaDetailMetadata: Codable, Equatable, Sendable {
         videoCodec: String? = nil,
         audioTracks: [String] = [],
         subtitleTracks: [String] = [],
+        audioStreams: [MediaStreamInfo] = [],
+        subtitleStreams: [MediaStreamInfo] = [],
         people: [MediaPerson] = [],
         overview: String? = nil
     ) {
@@ -515,6 +548,8 @@ public struct MediaDetailMetadata: Codable, Equatable, Sendable {
         self.videoCodec = videoCodec
         self.audioTracks = audioTracks
         self.subtitleTracks = subtitleTracks
+        self.audioStreams = audioStreams
+        self.subtitleStreams = subtitleStreams
         self.people = people
         self.overview = overview
     }
@@ -539,6 +574,8 @@ extension MediaDetailMetadata {
             && lhs.videoCodec == rhs.videoCodec
             && lhs.audioTracks == rhs.audioTracks
             && lhs.subtitleTracks == rhs.subtitleTracks
+            && lhs.audioStreams == rhs.audioStreams
+            && lhs.subtitleStreams == rhs.subtitleStreams
             && lhs.people == rhs.people
             && lhs.overview == rhs.overview
     }

@@ -7,6 +7,7 @@ public enum ServerKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case jellyfin
     case audiobookshelf
     case xtream
+    case seerr
 
     public var id: String { rawValue }
 
@@ -20,6 +21,8 @@ public enum ServerKind: String, Codable, CaseIterable, Sendable, Identifiable {
             return "Audiobookshelf"
         case .xtream:
             return "Xtream Codes"
+        case .seerr:
+            return "Seerr"
         }
     }
 
@@ -33,6 +36,8 @@ public enum ServerKind: String, Codable, CaseIterable, Sendable, Identifiable {
             return "headphones"
         case .xtream:
             return "tv.and.mediabox"
+        case .seerr:
+            return "sparkles.rectangle.stack"
         }
     }
 
@@ -46,6 +51,8 @@ public enum ServerKind: String, Codable, CaseIterable, Sendable, Identifiable {
             return "Accede a tus audiolibros y podcasts con la URL de tu servidor."
         case .xtream:
             return "Conecta tu proveedor de TV con usuario, contraseña y guía EPG."
+        case .seerr:
+            return "Conecta Overseerr / Jellyseerr / Seerr para solicitar títulos que falten."
         }
     }
 }

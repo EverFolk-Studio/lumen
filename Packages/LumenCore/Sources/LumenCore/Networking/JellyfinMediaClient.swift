@@ -46,6 +46,10 @@ public struct JellyfinMediaStream: Codable, Hashable, Sendable {
     public let realFrameRate: Double?
     public let averageFrameRate: Double?
     public let bitrate: Int?
+    public let language: String?
+    public let displayTitle: String?
+    public let channelLayout: String?
+    public let isDefault: Bool?
 
     public enum CodingKeys: String, CodingKey {
         case type = "Type"
@@ -59,6 +63,10 @@ public struct JellyfinMediaStream: Codable, Hashable, Sendable {
         case realFrameRate = "RealFrameRate"
         case averageFrameRate = "AverageFrameRate"
         case bitrate = "Bitrate"
+        case language = "Language"
+        case displayTitle = "DisplayTitle"
+        case channelLayout = "ChannelLayout"
+        case isDefault = "IsDefault"
     }
 }
 
@@ -422,31 +430,56 @@ public struct JellyfinMediaClient: Sendable {
         // Decode audio and subtitle tracks from MediaSources, and video stream details
         var audioTracks: [String] = []
         var subtitleTracks: [String] = []
+        var audioStreams: [MediaStreamInfo] = []
+        var subtitleStreams: [MediaStreamInfo] = []
         var videoStream: JellyfinMediaStream?
         var firstSource: JellyfinMediaSource?
 
         if let mediaSources = item.mediaSources, !mediaSources.isEmpty {
             firstSource = mediaSources.first
-            guard let streams = firstSource?.mediaStreams else { return MediaDetailMetadata() }
-
-            for stream in streams where stream.type?.caseInsensitiveCompare("Audio") == .orderedSame {
-                if let codec = stream.codec {
-                    audioTracks.append(codec)
+            if let streams = firstSource?.mediaStreams {
+                for (index, stream) in streams.enumerated() where stream.type?.caseInsensitiveCompare("Audio") == .orderedSame {
+                    if let codec = stream.codec {
+                        audioTracks.append(codec)
+                    }
+                    let title = stream.displayTitle ?? stream.name ?? stream.language ?? stream.codec ?? "Audio \(audioStreams.count + 1)"
+                    let channelsLabel = stream.channelLayout ?? stream.channels.map { ch in
+                        ch == 6 ? "5.1" : (ch == 8 ? "7.1" : (ch == 2 ? "Stereo" : "\(ch) ch"))
+                    }
+                    audioStreams.append(
+                        MediaStreamInfo(
+                            id: "jf-audio-\(index)",
+                            title: title,
+                            language: stream.language,
+                            codec: stream.codec,
+                            channelsLabel: channelsLabel,
+                            bitrateKbps: stream.bitrate.map { $0 / 1000 },
+                            isDefault: stream.isDefault ?? false
+                        )
+                    )
                 }
-            }
-            for stream in streams where stream.type?.caseInsensitiveCompare("Subtitle") == .orderedSame {
-                if let name = stream.name {
-                    subtitleTracks.append(name)
+                for (index, stream) in streams.enumerated() where stream.type?.caseInsensitiveCompare("Subtitle") == .orderedSame {
+                    let title = stream.displayTitle ?? stream.name ?? stream.language ?? stream.codec ?? "Subtítulo \(subtitleStreams.count + 1)"
+                    subtitleTracks.append(title)
+                    subtitleStreams.append(
+                        MediaStreamInfo(
+                            id: "jf-sub-\(index)",
+                            title: title,
+                            language: stream.language,
+                            codec: stream.codec,
+                            isDefault: stream.isDefault ?? false
+                        )
+                    )
                 }
+                videoStream = streams.first { $0.type?.caseInsensitiveCompare("Video") == .orderedSame }
             }
-            videoStream = streams.first { $0.type?.caseInsensitiveCompare("Video") == .orderedSame }
         }
 
         // Build dimensions/technical info from video stream
         let width = videoStream?.width
         let height = videoStream?.height
-        let dimensionsLabel = width != nil && height != nil ? "\(width!) × \(height!)" : nil
-        let bitrateMbps: Double? = firstSource?.size.map { Double($0) / 1_000_000 }
+        let dimensionsLabel = width != nil && height != nil ? "\(width!)x\(height!)" : nil
+        let bitrateMbps: Double? = (firstSource?.bitrate ?? videoStream?.bitrate).map { Double($0) / 1_000_000 }
         let frameRate = videoStream?.realFrameRate ?? videoStream?.averageFrameRate
         let dynamicRangeLabel: String?
         if let range = videoStream?.videoRange {
@@ -506,9 +539,38 @@ public struct JellyfinMediaClient: Sendable {
             videoCodec: videoCodec,
             audioTracks: audioTracks.isEmpty ? [] : audioTracks,
             subtitleTracks: subtitleTracks.isEmpty ? [] : subtitleTracks,
+            audioStreams: audioStreams,
+            subtitleStreams: subtitleStreams,
             people: people,
             overview: item.overview
         )
+    }
+
+    public func fetchItemsByPerson(
+        userID: String,
+        personID: String,
+        excludingItemID: String
+    ) async throws -> [UnifiedMediaItem] {
+        let data = try await get(
+            "Users/\(userID)/Items",
+            queryItems: [
+                URLQueryItem(name: "personIds", value: personID),
+                URLQueryItem(name: "recursive", value: "true"),
+                URLQueryItem(name: "includeItemTypes", value: "Movie,Series"),
+                URLQueryItem(name: "limit", value: "12"),
+                URLQueryItem(name: "fields", value: Self.libraryItemFields),
+                URLQueryItem(name: "enableImageTypes", value: "Primary,Backdrop")
+            ],
+            timeout: 20
+        )
+        let items = Self.mediaItems(
+            from: try Self.decodeItems(from: data),
+            serverID: serverID,
+            serverName: serverName,
+            baseURL: baseURL,
+            token: token
+        )
+        return items.filter { $0.sources.first?.itemID != excludingItemID }
     }
 
     private func decodeVideoRange(_ range: String?) -> String? {
