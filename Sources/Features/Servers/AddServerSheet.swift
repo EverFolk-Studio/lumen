@@ -17,6 +17,21 @@ private enum JellyfinSignInMode: String, CaseIterable, Identifiable {
     }
 }
 
+private enum SeerrSignInMode: String, CaseIterable, Identifiable {
+    case local
+    case plex
+    case apiKey
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .local: return "Cuenta"
+        case .plex: return "Plex"
+        case .apiKey: return "API Key"
+        }
+    }
+}
+
 struct AddServerSheet: View {
     @Bindable var viewModel: ServersViewModel
     @Environment(\.dismiss) private var dismiss
@@ -27,6 +42,7 @@ struct AddServerSheet: View {
     @State private var username = ""
     @State private var password = ""
     @State private var jellyfinMode: JellyfinSignInMode = .credentials
+    @State private var seerrMode: SeerrSignInMode = .local
     @State private var acceptedTerms = UserDataComplianceService.acceptedTermsTimestamp() != nil
     @State private var presentedLegal: LegalDocumentKind?
 
@@ -341,6 +357,13 @@ struct AddServerSheet: View {
     @ViewBuilder
     private var seerrSections: some View {
         Section {
+            Picker("Acceso", selection: $seerrMode) {
+                ForEach(SeerrSignInMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
             TextField("Nombre (opcional, ej. Peticiones)", text: $customName)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
@@ -350,13 +373,32 @@ struct AddServerSheet: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
-            SecureField("API Key de Seerr", text: $password)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            switch seerrMode {
+            case .local:
+                TextField("Email o usuario de Seerr", text: $username)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("Contraseña", text: $password)
+            case .plex:
+                if viewModel.hasConnectedPlexAccount {
+                    Label("Usará tu sesión de Plex ya conectada en Lumen", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(LumenTheme.Colors.accent)
+                } else {
+                    Label("Conecta primero Plex en Servidores para usar este acceso", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(LumenTheme.Colors.secondaryText)
+                }
+            case .apiKey:
+                SecureField("API Key de Seerr (Admin)", text: $password)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
         } header: {
             Text("Seerr / Jellyseerr")
         } footer: {
-            Text("La API Key se guarda solo en el Keychain de este dispositivo. Permite ver la filmografía completa de cada actor y solicitar títulos que falten.")
+            Text("Tus amigos pueden entrar con su cuenta local de Seerr o con su Plex para que las peticiones salgan a su nombre. La sesión se guarda solo en el Keychain.")
         }
     }
 
@@ -442,7 +484,14 @@ struct AddServerSheet: View {
         case .audiobookshelf, .xtream:
             return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
         case .seerr:
-            return !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            switch seerrMode {
+            case .local:
+                return !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+            case .plex:
+                return viewModel.hasConnectedPlexAccount
+            case .apiKey:
+                return !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
         }
     }
 
@@ -467,11 +516,26 @@ struct AddServerSheet: View {
                     customName: customName
                 )
             case .seerr:
-                await viewModel.signInSeerr(
-                    baseURL: baseURL,
-                    apiKey: password,
-                    customName: customName
-                )
+                switch seerrMode {
+                case .local:
+                    await viewModel.signInSeerrLocal(
+                        baseURL: baseURL,
+                        email: username,
+                        password: password,
+                        customName: customName
+                    )
+                case .plex:
+                    await viewModel.signInSeerrWithPlex(
+                        baseURL: baseURL,
+                        customName: customName
+                    )
+                case .apiKey:
+                    await viewModel.signInSeerr(
+                        baseURL: baseURL,
+                        apiKey: password,
+                        customName: customName
+                    )
+                }
             }
         }
     }

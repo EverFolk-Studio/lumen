@@ -132,6 +132,64 @@ public actor SeerrClient {
         _ = try await send(path: "api/v1/request", method: "POST", body: body)
     }
 
+    public static func signInLocal(
+        baseURL: URL,
+        email: String,
+        password: String,
+        session: URLSession = .shared
+    ) async throws -> String {
+        let body = try JSONEncoder().encode(SeerrLocalAuthBody(email: email, password: password))
+        return try await authenticate(baseURL: baseURL, path: "api/v1/auth/local", body: body, session: session)
+    }
+
+    public static func signInWithPlex(
+        baseURL: URL,
+        plexToken: String,
+        session: URLSession = .shared
+    ) async throws -> String {
+        let body = try JSONEncoder().encode(SeerrPlexAuthBody(authToken: plexToken))
+        return try await authenticate(baseURL: baseURL, path: "api/v1/auth/plex", body: body, session: session)
+    }
+
+    private static func authenticate(
+        baseURL: URL,
+        path: String,
+        body: Data,
+        session: URLSession
+    ) async throws -> String {
+        guard let url = MediaRequest.url(baseURL: baseURL, path: path) else {
+            throw SeerrError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SeerrError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw SeerrError.httpStatus(http.statusCode)
+        }
+
+        let headers = http.allHeaderFields.reduce(into: [String: String]()) { dict, pair in
+            if let k = pair.key as? String, let v = pair.value as? String {
+                dict[k] = v
+            }
+        }
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
+        if let sid = cookies.first(where: { $0.name == "connect.sid" }) {
+            return "cookie:connect.sid=\(sid.value)"
+        }
+        if let first = cookies.first {
+            return "cookie:\(first.name)=\(first.value)"
+        }
+        throw SeerrError.invalidResponse
+    }
+
     // MARK: - Networking
 
     private func send(
@@ -147,7 +205,12 @@ public actor SeerrClient {
         request.httpMethod = method
         request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
+        if apiKey.hasPrefix("cookie:") {
+            let cookieValue = String(apiKey.dropFirst("cookie:".count))
+            request.setValue(cookieValue, forHTTPHeaderField: "Cookie")
+        } else {
+            request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
+        }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
@@ -169,6 +232,15 @@ public actor SeerrClient {
 private struct SeerrRequestBody: Encodable {
     let mediaType: String
     let mediaId: Int
+}
+
+private struct SeerrLocalAuthBody: Encodable {
+    let email: String
+    let password: String
+}
+
+private struct SeerrPlexAuthBody: Encodable {
+    let authToken: String
 }
 
 private struct SeerrSearchResponse: Decodable {

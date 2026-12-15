@@ -352,6 +352,83 @@ final class ServersViewModel {
 
     // MARK: - Seerr (Overseerr / Jellyseerr)
 
+    var hasConnectedPlexAccount: Bool {
+        servers.contains(where: { $0.kind == .plex && $0.isActive })
+    }
+
+    func signInSeerrLocal(baseURL: String, email: String, password: String, customName: String = "") async {
+        guard !isWorking else { return }
+        clearError()
+
+        guard let url = ServerURL.normalized(baseURL) else {
+            presentMessage("Introduce una URL válida de Seerr.")
+            return
+        }
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedEmail.isEmpty, !password.isEmpty else {
+            presentMessage("Introduce tu email y contraseña de Seerr.")
+            return
+        }
+
+        isWorking = true
+        defer { isWorking = false }
+
+        do {
+            let cookieToken = try await SeerrClient.signInLocal(baseURL: url, email: trimmedEmail, password: password)
+            let trimmedName = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = trimmedName.isEmpty ? "Seerr · \(ServerURL.displayName(for: url))" : trimmedName
+            try upsertConnection(
+                kind: .seerr,
+                name: displayName,
+                baseURLString: url.absoluteString,
+                username: trimmedEmail,
+                serverIdentifier: ServerURL.displayName(for: url),
+                token: cookieToken
+            )
+            successCount += 1
+            loadServers()
+        } catch {
+            presentError(error)
+        }
+    }
+
+    func signInSeerrWithPlex(baseURL: String, customName: String = "") async {
+        guard !isWorking else { return }
+        clearError()
+
+        guard let url = ServerURL.normalized(baseURL) else {
+            presentMessage("Introduce una URL válida de Seerr.")
+            return
+        }
+        guard let plexServer = servers.first(where: { $0.kind == .plex && $0.isActive }),
+              let plexToken = try? keychain.token(for: plexServer.id.uuidString),
+              !plexToken.isEmpty else {
+            presentMessage("Conecta primero tu cuenta de Plex en Servidores para usar este método.")
+            return
+        }
+
+        isWorking = true
+        defer { isWorking = false }
+
+        do {
+            let cookieToken = try await SeerrClient.signInWithPlex(baseURL: url, plexToken: plexToken)
+            let trimmedName = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = trimmedName.isEmpty ? "Seerr · \(ServerURL.displayName(for: url))" : trimmedName
+            try upsertConnection(
+                kind: .seerr,
+                name: displayName,
+                baseURLString: url.absoluteString,
+                username: "Plex",
+                serverIdentifier: ServerURL.displayName(for: url),
+                token: cookieToken
+            )
+            successCount += 1
+            loadServers()
+        } catch {
+            presentError(error)
+        }
+    }
+
     func signInSeerr(baseURL: String, apiKey: String, customName: String = "") async {
         guard !isWorking else { return }
         clearError()
