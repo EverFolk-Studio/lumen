@@ -49,6 +49,23 @@ struct LibraryView: View {
             .task(id: serverSignature) {
                 await catalog.loadLibrary(servers: servers)
             }
+            .onChange(of: filter) { _, newFilter in
+                if let lib = selectedLibrary {
+                    let matches: Bool
+                    switch newFilter {
+                    case .all: matches = true
+                    case .movies: matches = lib.kind == .movie
+                    case .series: matches = lib.kind == .series || lib.kind == .episode
+                    case .audiobooks: matches = lib.kind == .audiobook || lib.kind == .podcast
+                    }
+                    if !matches {
+                        selectedLibrary = nil
+                    }
+                }
+                if let genre = selectedGenre, !availableGenres.contains(genre) {
+                    selectedGenre = nil
+                }
+            }
         }
         .tint(LumenTheme.Colors.accent)
     }
@@ -199,30 +216,39 @@ struct LibraryView: View {
 
     private var availableGenres: [String] {
         var counts: [String: Int] = [:]
-        for item in videos {
+        for item in videosWithoutGenreFilter {
             for genre in item.genres where !genre.isEmpty {
                 counts[genre, default: 0] += 1
             }
         }
-        return counts.sorted { $0.value > $1.value }.prefix(12).map(\.key)
+        return counts
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+            .prefix(12)
+            .map(\.key)
     }
 
     private var genreChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: LumenTheme.Spacing.xs) {
-                if selectedGenre != nil {
-                    Button {
-                        selectedGenre = nil
-                    } label: {
-                        Label("Todos los géneros", systemImage: "xmark.circle.fill")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(LumenTheme.Colors.elevatedSurface, in: Capsule())
-                            .foregroundStyle(LumenTheme.Colors.accent)
-                    }
-                    .buttonStyle(.plain)
+                Button {
+                    selectedGenre = nil
+                } label: {
+                    Text("Todos")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            selectedGenre == nil ? LumenTheme.Colors.accent : LumenTheme.Colors.elevatedSurface,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(selectedGenre == nil ? LumenTheme.Colors.onAccent : LumenTheme.Colors.primaryText)
+                        .overlay {
+                            if selectedGenre != nil {
+                                Capsule().stroke(LumenTheme.Colors.separator, lineWidth: 1)
+                            }
+                        }
                 }
+                .buttonStyle(.plain)
 
                 ForEach(availableGenres, id: \.self) { genre in
                     let isSelected = selectedGenre == genre
@@ -345,11 +371,17 @@ struct LibraryView: View {
 
     // MARK: - Entries
 
-    private var videos: [UnifiedMediaItem] {
+    private var videosWithoutGenreFilter: [UnifiedMediaItem] {
         let source = catalog.libraryItems.isEmpty ? catalog.recentlyAdded : catalog.libraryItems
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return source.filter { item in
             guard item.kind.isVideo else { return false }
+            switch filter {
+            case .all: break
+            case .movies: if item.kind != .movie { return false }
+            case .series: if item.kind != .series && item.kind != .episode { return false }
+            case .audiobooks: return false
+            }
             if let serverFilter, !item.sources.contains(where: { $0.serverID == serverFilter }) {
                 return false
             }
@@ -359,14 +391,16 @@ struct LibraryView: View {
                     return false
                 }
             }
-            if let selectedGenre, !item.genres.contains(selectedGenre) {
-                return false
-            }
             if !query.isEmpty, !item.title.localizedCaseInsensitiveContains(query) {
                 return false
             }
             return true
         }
+    }
+
+    private var videos: [UnifiedMediaItem] {
+        guard let selectedGenre else { return videosWithoutGenreFilter }
+        return videosWithoutGenreFilter.filter { $0.genres.contains(selectedGenre) }
     }
 
     private var audiobooks: [AudiobookItem] {
