@@ -399,6 +399,7 @@ public struct PlexMediaClient: Sendable {
             "library/all",
             queryItems: [
                 URLQueryItem(name: "actor", value: personID),
+                URLQueryItem(name: "type", value: "1,2"),
                 URLQueryItem(name: "X-Plex-Container-Start", value: "0"),
                 URLQueryItem(name: "X-Plex-Container-Size", value: "12")
             ]
@@ -410,7 +411,9 @@ public struct PlexMediaClient: Sendable {
             baseURL: baseURL,
             token: token
         )
-        return items.filter { $0.sources.first?.itemID != excludingRatingKey }
+        return items.filter {
+            ($0.kind == .movie || $0.kind == .series) && $0.sources.first?.itemID != excludingRatingKey
+        }
     }
 
     // MARK: Requests

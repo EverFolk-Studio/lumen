@@ -397,7 +397,8 @@ struct MediaDetailView: View {
         let fetched = await withTaskGroup(of: (Int, MediaPerson, [ActorRelatedEntry]).self) { group in
             for (index, person) in topActors.enumerated() {
                 group.addTask {
-                    let localItems = (try? await fetch(person)) ?? []
+                    let localItems = ((try? await fetch(person)) ?? [])
+                        .filter { $0.kind == .movie || $0.kind == .series }
                     var localByTMDB: [String: UnifiedMediaItem] = [:]
                     var localByTitleYear: [String: UnifiedMediaItem] = [:]
                     for local in localItems + cachedLibrary {

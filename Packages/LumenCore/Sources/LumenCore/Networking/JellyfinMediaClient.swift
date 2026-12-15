@@ -570,7 +570,9 @@ public struct JellyfinMediaClient: Sendable {
             baseURL: baseURL,
             token: token
         )
-        return items.filter { $0.sources.first?.itemID != excludingItemID }
+        return items.filter {
+            ($0.kind == .movie || $0.kind == .series) && $0.sources.first?.itemID != excludingItemID
+        }
     }
 
     private func decodeVideoRange(_ range: String?) -> String? {
