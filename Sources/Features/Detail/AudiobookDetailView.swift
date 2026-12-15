@@ -136,7 +136,6 @@ struct AudiobookDetailView: View {
             .tint(LumenTheme.Colors.accent)
             .foregroundStyle(LumenTheme.Colors.onAccent)
             .controlSize(.large)
-            .disabled(audiobookPlayer.currentAudiobook != nil && !isCurrentBook)
 
             if let errorMessage = audiobookPlayer.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")

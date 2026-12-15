@@ -51,7 +51,10 @@ public struct AudiobookshelfPlaybackClient: Sendable {
         let (data, response) = try await session.data(for: request)
         try validate(response)
 
-        // The expanded item response contains the full structure we need
+        // Audiobookshelf /api/items/{id}?expanded=1 returns the item directly at root
+        if let directItem = try? JSONDecoder.iso8601.decode(AudiobookshelfExpandedItem.self, from: data) {
+            return try mapExpandedItemToSession(directItem)
+        }
         let expandedItem = try JSONDecoder.iso8601.decode(AudiobookshelfExpandedItemResponse.self, from: data)
         return try mapExpandedItemToSession(expandedItem.item)
     }
@@ -214,7 +217,15 @@ public struct AudiobookshelfPlaybackClient: Sendable {
         let userMediaProgress: AudiobookMediaProgress?
     }
 
+    private struct AudiobookshelfExpandedMediaMetadata: Codable, Sendable {
+        let title: String?
+        let authorName: String?
+        let narratorName: String?
+        let description: String?
+    }
+
     private struct AudiobookshelfExpandedMedia: Codable, Sendable {
+        let metadata: AudiobookshelfExpandedMediaMetadata?
         let title: String?
         let authorName: String?
         let narratorName: String?
@@ -245,10 +256,10 @@ public struct AudiobookshelfPlaybackClient: Sendable {
             bookmarks: bookmarks,
             mediaProgress: progress,
             mediaMetadata: AudiobookMediaMetadata(
-                title: item.media.title,
-                authorName: item.media.authorName,
-                narratorName: item.media.narratorName,
-                description: item.media.description,
+                title: item.media.metadata?.title ?? item.media.title,
+                authorName: item.media.metadata?.authorName ?? item.media.authorName,
+                narratorName: item.media.metadata?.narratorName ?? item.media.narratorName,
+                description: item.media.metadata?.description ?? item.media.description,
                 coverPath: item.media.coverPath,
                 duration: item.media.duration
             )

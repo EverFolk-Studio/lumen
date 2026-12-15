@@ -108,6 +108,9 @@ final class AudiobookPlayerManager: Sendable {
 
             errorMessage = nil
         } catch {
+            if self.player == nil {
+                self.currentAudiobook = nil
+            }
             errorMessage = "No se pudo iniciar la reproducción: \(error.localizedDescription)"
         }
     }
@@ -486,7 +489,7 @@ final class AudiobookPlayerManager: Sendable {
     private func configureAudioSession() {
         do {
             let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playback, mode: .spokenAudio, options: [.allowAirPlay, .allowBluetoothHFP])
+            try audioSession.setCategory(.playback, mode: .spokenAudio)
             try audioSession.setActive(true)
         } catch {
             errorMessage = "Error configurando sesión de audio: \(error.localizedDescription)"
