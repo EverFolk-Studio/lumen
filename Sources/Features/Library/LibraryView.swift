@@ -106,10 +106,16 @@ struct LibraryView: View {
                     genreChipsBar
                 }
 
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(LumenTheme.Colors.secondaryText)
-                    .padding(.horizontal, LumenTheme.Spacing.lg)
+                HStack(spacing: 6) {
+                    Text(countHeadline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LumenTheme.Colors.primaryText)
+                    Text("· \(summaryContext)")
+                        .font(.caption)
+                        .foregroundStyle(LumenTheme.Colors.secondaryText)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, LumenTheme.Spacing.lg)
 
                 switch layout {
                 case .grid:
@@ -466,10 +472,31 @@ struct LibraryView: View {
         }
     }
 
-    private var summary: String {
-        let serverLabel = serverFilter.flatMap { id in servers.first(where: { $0.id == id })?.name }
-            ?? "todos los servidores"
-        return "\(entries.count) títulos · \(serverLabel) · \(sort.title)"
+    private var countHeadline: String {
+        let count = entries.count
+        let noun: String
+        switch filter {
+        case .all:
+            noun = count == 1 ? "título" : "títulos"
+        case .movies:
+            noun = count == 1 ? "película" : "películas"
+        case .series:
+            noun = count == 1 ? "serie" : "series"
+        case .audiobooks:
+            noun = count == 1 ? "audiolibro" : "audiolibros"
+        }
+        let formattedCount = count.formatted()
+        if let selectedGenre {
+            return "\(formattedCount) \(noun) de \(selectedGenre)"
+        }
+        return "\(formattedCount) \(noun)"
+    }
+
+    private var summaryContext: String {
+        let scopeLabel = selectedLibrary?.title
+            ?? serverFilter.flatMap { id in servers.first(where: { $0.id == id })?.name }
+            ?? "Todas las bibliotecas"
+        return "\(scopeLabel) · \(sort.title)"
     }
 }
 
