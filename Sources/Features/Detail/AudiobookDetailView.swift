@@ -138,6 +138,13 @@ struct AudiobookDetailView: View {
             .controlSize(.large)
             .disabled(audiobookPlayer.currentAudiobook != nil && !isCurrentBook)
 
+            if let errorMessage = audiobookPlayer.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(LumenTheme.Colors.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             // If another book is playing, show a hint
             if let current = audiobookPlayer.currentAudiobook, !isCurrentBook {
                 Text("Reproduciendo \"\(current.title)\" — detén la reproducción para iniciar este audiolibro")

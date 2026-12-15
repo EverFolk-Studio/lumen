@@ -177,11 +177,9 @@ public struct AudiobookshelfPlaybackClient: Sendable {
     // MARK: - Stream URL Building
 
     /// Builds an authenticated stream URL for a track's contentUrl.
-    /// Appends the token as a query parameter.
+    /// Preserves existing query parameters and appends the token if missing.
     public func authenticatedStreamURL(for contentUrl: String) -> URL? {
-        var components = URLComponents(url: baseURL.appendingPathComponent(contentUrl), resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "token", value: token)]
-        return components?.url
+        Self.buildStreamURL(baseURL: baseURL, contentUrl: contentUrl, token: token)
     }
 
     // MARK: - Private Helpers
@@ -298,8 +296,17 @@ extension AudiobookshelfPlaybackClient {
 
     /// Builds an authenticated stream URL from components (for testing).
     public static func buildStreamURL(baseURL: URL, contentUrl: String, token: String) -> URL? {
-        var components = URLComponents(url: baseURL.appendingPathComponent(contentUrl), resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "token", value: token)]
-        return components?.url
+        let trimmed = contentUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let resolved = URL(string: trimmed, relativeTo: baseURL)?.absoluteURL,
+              var components = URLComponents(url: resolved, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        var items = components.queryItems ?? []
+        if !items.contains(where: { $0.name.caseInsensitiveCompare("token") == .orderedSame }) {
+            items.append(URLQueryItem(name: "token", value: token))
+        }
+        components.queryItems = items
+        return components.url
     }
 }

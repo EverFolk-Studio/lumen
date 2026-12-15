@@ -82,15 +82,22 @@ final class AudiobookPlayerManager: Sendable {
                 deviceId: deviceId
             )
 
-            // Start playback session
-            let playbackSession = try await client.startPlaybackSession(itemID: audiobook.id)
+            // Start playback session (fall back to expanded item details if /play fails)
+            let playbackSession: AudiobookPlaybackSession
+            if let started = try? await client.startPlaybackSession(itemID: audiobook.id) {
+                playbackSession = started
+            } else {
+                playbackSession = try await client.fetchItemDetails(itemID: audiobook.id)
+            }
             self.session = playbackSession
             self.sessionID = playbackSession.id
             self.chapters = playbackSession.chapters
             self.bookmarks = playbackSession.bookmarks
             self.duration = playbackSession.totalDuration
 
-            // Configure player with first track
+            configureAudioSession()
+
+            // Configure player with target track
             await configurePlayer(with: playbackSession, startTime: startTime ?? playbackSession.currentTimeSeconds)
 
             // Update now playing info
@@ -117,10 +124,18 @@ final class AudiobookPlayerManager: Sendable {
 
     /// Resumes playback.
     func play() {
+        configureAudioSession()
         player?.play()
+        player?.rate = playbackRate
         isPlaying = true
         updateNowPlayingInfo()
         MPNowPlayingInfoCenter.default().playbackState = .playing
+    }
+
+    private func makePlayerItem(url: URL, token: String) -> AVPlayerItem {
+        let headers = ["Authorization": "Bearer \(token)"]
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        return AVPlayerItem(asset: asset)
     }
 
     /// Pauses playback.
@@ -267,20 +282,28 @@ final class AudiobookPlayerManager: Sendable {
     // MARK: - Private: Player Configuration
 
     private func configurePlayer(with session: AudiobookPlaybackSession, startTime: Double) async {
-        guard let firstTrack = session.audioTracks.first,
-              let baseURL = serverBaseURL,
-              let token = serverToken else { return }
+        guard let baseURL = serverBaseURL,
+              let token = serverToken,
+              !session.audioTracks.isEmpty else {
+            errorMessage = "Este audiolibro no tiene pistas de audio disponibles."
+            return
+        }
+
+        let mapping = startTime > 0 ? session.mapGlobalTimeToTrack(startTime) : nil
+        let targetIndex = mapping?.trackIndex ?? 0
+        guard session.audioTracks.indices.contains(targetIndex) else { return }
+        currentTrackIndex = targetIndex
+        let targetTrack = session.audioTracks[targetIndex]
 
         // Build authenticated stream URL
         let client = AudiobookshelfPlaybackClient(baseURL: baseURL, token: token, deviceId: deviceId)
-        guard let streamURL = client.authenticatedStreamURL(for: firstTrack.contentUrl) else {
+        guard let streamURL = client.authenticatedStreamURL(for: targetTrack.contentUrl) else {
             errorMessage = "No se pudo construir la URL de reproducción"
             return
         }
 
-        let playerItem = AVPlayerItem(url: streamURL)
+        let playerItem = makePlayerItem(url: streamURL, token: token)
         let newPlayer = AVPlayer(playerItem: playerItem)
-        newPlayer.rate = playbackRate
         newPlayer.automaticallyWaitsToMinimizeStalling = true
 
         // Observe track ending for multi-track support
@@ -307,13 +330,8 @@ final class AudiobookPlayerManager: Sendable {
             }
         }
 
-        // Seek to start time if needed
-        if startTime > 0 {
-            if let mapping = session.mapGlobalTimeToTrack(startTime) {
-                currentTrackIndex = mapping.trackIndex
-                // We'll seek after the player is ready
-                await newPlayer.seek(to: CMTime(seconds: mapping.localTime, preferredTimescale: CMTimeScale(NSEC_PER_SEC)))
-            }
+        if let localTime = mapping?.localTime, localTime > 0 {
+            await newPlayer.seek(to: CMTime(seconds: localTime, preferredTimescale: CMTimeScale(NSEC_PER_SEC)))
         }
 
         player = newPlayer
@@ -339,7 +357,7 @@ final class AudiobookPlayerManager: Sendable {
         let client = AudiobookshelfPlaybackClient(baseURL: baseURL, token: token, deviceId: deviceId)
         guard let streamURL = client.authenticatedStreamURL(for: track.contentUrl) else { return }
 
-        let playerItem = AVPlayerItem(url: streamURL)
+        let playerItem = makePlayerItem(url: streamURL, token: token)
 
         NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -369,7 +387,7 @@ final class AudiobookPlayerManager: Sendable {
         let client = AudiobookshelfPlaybackClient(baseURL: baseURL, token: token, deviceId: deviceId)
         guard let streamURL = client.authenticatedStreamURL(for: track.contentUrl) else { return }
 
-        let playerItem = AVPlayerItem(url: streamURL)
+        let playerItem = makePlayerItem(url: streamURL, token: token)
 
         NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,

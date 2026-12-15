@@ -98,7 +98,7 @@ struct LibraryView: View {
                     issueBanner
                 }
 
-                if !catalog.libraries.isEmpty {
+                if !visibleLibraries.isEmpty {
                     libraryChipsBar
                 }
 
@@ -168,6 +168,21 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var visibleLibraries: [MediaLibrary] {
+        catalog.libraries.filter { library in
+            switch filter {
+            case .all:
+                return true
+            case .movies:
+                return library.kind == .movie
+            case .series:
+                return library.kind == .series || library.kind == .episode
+            case .audiobooks:
+                return library.kind == .audiobook || library.kind == .podcast
+            }
+        }
+    }
+
     private var libraryChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: LumenTheme.Spacing.xs) {
@@ -186,7 +201,7 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.plain)
 
-                ForEach(catalog.libraries) { library in
+                ForEach(visibleLibraries) { library in
                     let isSelected = selectedLibrary?.id == library.id && selectedLibrary?.serverID == library.serverID
                     Button {
                         selectedLibrary = isSelected ? nil : library
